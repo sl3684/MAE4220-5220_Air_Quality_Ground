@@ -3,7 +3,7 @@ import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
 import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -20,80 +20,24 @@ type Sensor = {
   lng: number;
 };
 
-const SENSORS: Sensor[] = [
-  {
-    id: 'gva-01',
-    name: 'Downtown Exchange St',
-    status: 'normal',
-    lastUpdated: '2026-04-06 14:32:00 CET',
-    methane: 1.8,
-    h2s: 0.02,
-    voc: 42,
-    nox: 18,
-    lat: 42.8698,
-    lng: -76.9856,
-  },
-  {
-    id: 'gva-02',
-    name: 'Hobart Campus Station',
-    status: 'warning',
-    lastUpdated: '2026-04-06 14:31:45 CET',
-    methane: 3.4,
-    h2s: 0.08,
-    voc: 118,
-    nox: 45,
-    lat: 42.8588,
-    lng: -76.9875,
-  },
-  {
-    id: 'gva-03',
-    name: 'North Geneva Industrial',
-    status: 'alert',
-    lastUpdated: '2026-04-06 14:30:12 CET',
-    methane: 8.1,
-    h2s: 0.35,
-    voc: 256,
-    nox: 92,
-    lat: 42.8859,
-    lng: -76.9802,
-  },
-  {
-    id: 'gva-04',
-    name: 'Seneca Lake Shoreline',
-    status: 'normal',
-    lastUpdated: '2026-04-06 14:32:18 CET',
-    methane: 1.2,
-    h2s: 0.01,
-    voc: 28,
-    nox: 12,
-    lat: 42.8752,
-    lng: -76.9993,
-  },
-  {
-    id: 'gva-05',
-    name: 'Routes 5&20 Corridor',
-    status: 'offline',
-    lastUpdated: '2026-04-06 12:05:00 CET',
-    methane: 0,
-    h2s: 0,
-    voc: 0,
-    nox: 0,
-    lat: 42.8704,
-    lng: -77.0122,
-  },
-  {
-    id: 'gva-06',
-    name: 'Waterfront Pump Station',
-    status: 'normal',
-    lastUpdated: '2026-04-06 14:31:58 CET',
-    methane: 2.1,
-    h2s: 0.04,
-    voc: 61,
-    nox: 31,
-    lat: 42.8619,
-    lng: -76.9958,
-  },
-];
+type ApiReading = {
+  id: number;
+  device_id: string;
+  name: string | null;
+  status: SensorStatus | null;
+  methane: number | null;
+  h2s: number | null;
+  voc: number | null;
+  nox: number | null;
+  lat: number | null;
+  lng: number | null;
+  created_at: string;
+};
+
+type ApiResponse = {
+  message: string;
+  data: ApiReading[];
+};
 
 const GENEVA_CENTER: LatLngExpression = [42.8689, -76.9850];
 
@@ -128,11 +72,75 @@ function statusTagProps(status: SensorStatus): { color: string; children: string
 }
 
 const Welcome: React.FC = () => {
+  const [sensors, setSensors] = useState<Sensor[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [streamConnected, setStreamConnected] = useState(false);
+
+  const loadReadings = useCallback(async () => {
+    try {
+      const response = await fetch('http://localhost:3000/api/readings');
+      if (!response.ok) {
+        throw new Error(`Failed to fetch readings: ${response.status}`);
+      }
+
+      const payload = (await response.json()) as ApiResponse;
+      const mappedSensors: Sensor[] = payload.data
+        .filter((item) => item.device_id && item.lat !== null && item.lng !== null)
+        .map((item) => ({
+          id: item.device_id,
+          name: item.name ?? item.device_id,
+          status: item.status ?? 'offline',
+          lastUpdated: item.created_at,
+          methane: item.methane ?? 0,
+          h2s: item.h2s ?? 0,
+          voc: item.voc ?? 0,
+          nox: item.nox ?? 0,
+          lat: item.lat ?? GENEVA_CENTER[0],
+          lng: item.lng ?? GENEVA_CENTER[1],
+        }));
+
+      setSensors(mappedSensors);
+      setFetchError(null);
+    } catch (error) {
+      setFetchError(error instanceof Error ? error.message : 'Failed to fetch readings');
+    }
+  }, []);
+
+  useEffect(() => {
+    loadReadings();
+  }, [loadReadings]);
+
+  useEffect(() => {
+    const eventSource = new EventSource('http://localhost:3000/api/readings/stream');
+
+    eventSource.addEventListener('connected', () => {
+      setStreamConnected(true);
+    });
+
+    eventSource.addEventListener('reading-created', () => {
+      loadReadings();
+    });
+
+    eventSource.onerror = () => {
+      setStreamConnected(false);
+    };
+
+    return () => {
+      eventSource.close();
+      setStreamConnected(false);
+    };
+  }, [loadReadings]);
+
+  useEffect(() => {
+    if (selectedId && !sensors.some((sensor) => sensor.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [selectedId, sensors]);
 
   const selected = useMemo(
-    () => SENSORS.find((s) => s.id === selectedId) ?? null,
-    [selectedId],
+    () => sensors.find((s) => s.id === selectedId) ?? null,
+    [selectedId, sensors],
   );
 
   return (
@@ -158,10 +166,12 @@ const Welcome: React.FC = () => {
           <Col>
             <Space align="center" size="middle" wrap>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Last updated: 2026-04-06 14:32:00 CET
+                Last updated: {sensors[0]?.lastUpdated ?? 'N/A'}
               </Typography.Text>
               <Tag color="processing">Online</Tag>
-              <Tag color="success">Normal</Tag>
+              <Tag color={fetchError ? 'error' : streamConnected ? 'success' : 'warning'}>
+                {fetchError ? 'Fetch Error' : streamConnected ? 'Live' : 'Reconnecting'}
+              </Tag>
             </Space>
           </Col>
         </Row>
@@ -183,7 +193,7 @@ const Welcome: React.FC = () => {
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-                {SENSORS.map((sensor) => {
+                {sensors.map((sensor) => {
                   const active = selectedId === sensor.id;
                   return (
                     <CircleMarker
