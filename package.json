@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "express-validator": "^7.3.2"
+    "express-validator": "^7.3.2",
+    "mqtt": "^5.15.1"
   }
 }

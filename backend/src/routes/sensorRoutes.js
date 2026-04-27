@@ -16,6 +16,8 @@ router.post(
     body('h2s').isFloat().withMessage('h2s must be a number'),
     body('voc').isFloat().withMessage('voc must be a number'),
     body('nox').isFloat().withMessage('nox must be a number'),
+    body('temperature').optional().isFloat().withMessage('temperature must be a number'),
+    body('humidity').optional().isFloat().withMessage('humidity must be a number'),
     body('lat').isFloat().withMessage('lat must be a number'),
     body('lng').isFloat().withMessage('lng must be a number'),
   ],

@@ -1,5 +1,6 @@
 import { PageContainer } from '@ant-design/pro-components';
 import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet';
@@ -16,6 +17,8 @@ type Sensor = {
   h2s: number;
   voc: number;
   nox: number;
+  temperature: number;
+  humidity: number;
   lat: number;
   lng: number;
 };
@@ -29,6 +32,8 @@ type ApiReading = {
   h2s: number | null;
   voc: number | null;
   nox: number | null;
+  temperature: number | null;
+  humidity: number | null;
   lat: number | null;
   lng: number | null;
   created_at: string;
@@ -96,6 +101,8 @@ const Welcome: React.FC = () => {
           h2s: item.h2s ?? 0,
           voc: item.voc ?? 0,
           nox: item.nox ?? 0,
+          temperature: item.temperature ?? 0,
+          humidity: item.humidity ?? 0,
           lat: item.lat ?? GENEVA_CENTER[0],
           lng: item.lng ?? GENEVA_CENTER[1],
         }));
@@ -165,6 +172,20 @@ const Welcome: React.FC = () => {
           </Col>
           <Col>
             <Space align="center" size="middle" wrap>
+              <Tag
+                color="blue"
+                style={{ cursor: 'pointer' }}
+                onClick={() => history.push('/login?mode=login')}
+              >
+                管理员登录
+              </Tag>
+              <Tag
+                color="purple"
+                style={{ cursor: 'pointer' }}
+                onClick={() => history.push('/login?mode=register')}
+              >
+                管理员注册
+              </Tag>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                 Last updated: {sensors[0]?.lastUpdated ?? 'N/A'}
               </Typography.Text>
@@ -285,6 +306,26 @@ const Welcome: React.FC = () => {
                             title="NOx"
                             value={selected.status === 'offline' ? '—' : selected.nox}
                             suffix={selected.status === 'offline' ? undefined : ' ppb'}
+                            valueStyle={{ fontSize: 18 }}
+                          />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                          <Statistic
+                            title="Temp"
+                            value={selected.status === 'offline' ? '—' : selected.temperature}
+                            suffix={selected.status === 'offline' ? undefined : ' °C'}
+                            valueStyle={{ fontSize: 18 }}
+                          />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                          <Statistic
+                            title="Humidity"
+                            value={selected.status === 'offline' ? '—' : selected.humidity}
+                            suffix={selected.status === 'offline' ? undefined : ' %'}
                             valueStyle={{ fontSize: 18 }}
                           />
                         </Card>

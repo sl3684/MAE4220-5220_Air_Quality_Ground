@@ -11,6 +11,8 @@ const ensureSensorReadingsSchema = async () => {
       h2s REAL,
       voc REAL,
       nox REAL,
+      temperature REAL,
+      humidity REAL,
       lat DOUBLE PRECISION,
       lng DOUBLE PRECISION,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
@@ -24,6 +26,8 @@ const ensureSensorReadingsSchema = async () => {
     ADD COLUMN IF NOT EXISTS h2s REAL,
     ADD COLUMN IF NOT EXISTS voc REAL,
     ADD COLUMN IF NOT EXISTS nox REAL,
+    ADD COLUMN IF NOT EXISTS temperature REAL,
+    ADD COLUMN IF NOT EXISTS humidity REAL,
     ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION,
     ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
   `);
@@ -38,6 +42,8 @@ exports.insertReading = async ({
   h2s,
   voc,
   nox,
+  temperature,
+  humidity,
   lat,
   lng,
 }) => {
@@ -51,13 +57,26 @@ exports.insertReading = async ({
 
   const query = `
     INSERT INTO sensor_readings
-      (device_id, name, status, methane, h2s, voc, nox, lat, lng, created_at)
+      (device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at)
     VALUES
-      ($1, $2, $3, $4, $5, $6, $7, $8, $9, COALESCE($10::timestamp, CURRENT_TIMESTAMP))
+      ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::timestamp, CURRENT_TIMESTAMP))
     RETURNING *;
   `;
 
-  const values = [device_id, name, status, methane, h2s, voc, nox, lat, lng, createdAt];
+  const values = [
+    device_id,
+    name,
+    status,
+    methane,
+    h2s,
+    voc,
+    nox,
+    temperature,
+    humidity,
+    lat,
+    lng,
+    createdAt,
+  ];
   const result = await pool.query(query, values);
 
   return result.rows[0];
@@ -66,7 +85,7 @@ exports.insertReading = async ({
 exports.getReadings = async () => {
   await ensureSensorReadingsSchema();
   const result = await pool.query(`
-    SELECT id, device_id, name, status, methane, h2s, voc, nox, lat, lng, created_at
+    SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
     FROM sensor_readings
     ORDER BY created_at DESC
     LIMIT 20;
@@ -79,7 +98,7 @@ exports.getFilteredReadings = async ({ id, hours, device_id }) => {
   await ensureSensorReadingsSchema();
 
   let query = `
-    SELECT id, device_id, name, status, methane, h2s, voc, nox, lat, lng, created_at
+    SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
     FROM sensor_readings
     WHERE 1=1
   `;
