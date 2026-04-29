@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Button, Card, Descriptions, Space, Tag, Typography } from 'antd';
+import { Button, Card, Descriptions, Input, Space, Tag, Typography, message } from 'antd';
 import { history, useParams } from '@umijs/max';
 import React, { useEffect, useMemo, useState } from 'react';
 
@@ -21,9 +21,19 @@ type ApiReading = {
   created_at: string;
 };
 
-type ApiResponse = {
+type DeviceProfilePayload = {
+  device_id: string;
+  display_name: string;
+  install_address: string;
+  profile_lat: number | null;
+  profile_lng: number | null;
+  profile_updated_at: string | null;
+  latest_reading: ApiReading | null;
+};
+
+type DeviceProfileResponse = {
   message: string;
-  data: ApiReading[];
+  data: DeviceProfilePayload;
 };
 
 const statusColorMap: Record<SensorStatus, string> = {
@@ -37,25 +47,79 @@ const DeviceDetail: React.FC = () => {
   const { deviceId = '' } = useParams<{ deviceId: string }>();
   const [readings, setReadings] = useState<ApiReading[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [installAddress, setInstallAddress] = useState('');
+  const [profileLat, setProfileLat] = useState<number | null>(null);
+  const [profileLng, setProfileLng] = useState<number | null>(null);
 
   useEffect(() => {
-    const load = async () => {
+    const loadDeviceProfile = async () => {
       try {
         const response = await fetch(
-          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(deviceId)}`,
+          `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
         );
-        if (!response.ok) throw new Error(`Failed to fetch device details: ${response.status}`);
-        const payload = (await response.json()) as ApiResponse;
-        setReadings(payload.data);
+        if (!response.ok) throw new Error(`Failed to fetch device profile: ${response.status}`);
+        const payload = (await response.json()) as DeviceProfileResponse;
+        setDisplayName(payload.data.display_name || '');
+        setInstallAddress(payload.data.install_address || '');
+        setProfileLat(payload.data.profile_lat);
+        setProfileLng(payload.data.profile_lng);
+        setReadings(payload.data.latest_reading ? [payload.data.latest_reading] : []);
         setError(null);
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Failed to fetch device details');
+        setError(e instanceof Error ? e.message : 'Failed to fetch device profile');
       }
     };
-    if (deviceId) load();
+    if (deviceId) loadDeviceProfile();
   }, [deviceId]);
 
   const latest = useMemo(() => readings[0] ?? null, [readings]);
+
+  const handleSaveDisplayName = async () => {
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            display_name: displayName.trim(),
+            install_address: installAddress,
+          }),
+        },
+      );
+      if (!response.ok) throw new Error(`Failed to save display name: ${response.status}`);
+      const payload = (await response.json()) as DeviceProfileResponse;
+      setProfileLat(payload.data.profile_lat);
+      setProfileLng(payload.data.profile_lng);
+      message.success('Display name updated');
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Failed to save display name');
+    }
+  };
+
+  const handleSaveAddress = async () => {
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
+        {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            display_name: displayName,
+            install_address: installAddress.trim(),
+          }),
+        },
+      );
+      if (!response.ok) throw new Error(`Failed to save address: ${response.status}`);
+      const payload = (await response.json()) as DeviceProfileResponse;
+      setProfileLat(payload.data.profile_lat);
+      setProfileLng(payload.data.profile_lng);
+      message.success('Address updated');
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Failed to save address');
+    }
+  };
 
   return (
     <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
@@ -81,7 +145,9 @@ const DeviceDetail: React.FC = () => {
           ) : (
             <Descriptions column={2} bordered size="small">
               <Descriptions.Item label="Device ID">{latest.device_id}</Descriptions.Item>
-              <Descriptions.Item label="Name">{latest.name ?? latest.device_id}</Descriptions.Item>
+              <Descriptions.Item label="Name">
+                {displayName || latest.name || latest.device_id}
+              </Descriptions.Item>
               <Descriptions.Item label="Status">
                 <Tag color={statusColorMap[latest.status ?? 'offline']}>
                   {(latest.status ?? 'offline').toUpperCase()}
@@ -94,10 +160,55 @@ const DeviceDetail: React.FC = () => {
               <Descriptions.Item label="NOx (ppb)">{latest.nox ?? 0}</Descriptions.Item>
               <Descriptions.Item label="Temperature (C)">{latest.temperature ?? 0}</Descriptions.Item>
               <Descriptions.Item label="Humidity (%)">{latest.humidity ?? 0}</Descriptions.Item>
-              <Descriptions.Item label="Latitude">{latest.lat ?? '-'}</Descriptions.Item>
-              <Descriptions.Item label="Longitude">{latest.lng ?? '-'}</Descriptions.Item>
+              <Descriptions.Item label="Latitude">
+                {profileLat !== null ? profileLat : latest.lat ?? '-'}
+              </Descriptions.Item>
+              <Descriptions.Item label="Longitude">
+                {profileLng !== null ? profileLng : latest.lng ?? '-'}
+              </Descriptions.Item>
             </Descriptions>
           )}
+        </Card>
+
+        <Card title="Custom Display Name">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">
+              Current Name: {displayName || latest?.name || latest?.device_id || '-'}
+            </Typography.Text>
+            <Input
+              placeholder="Enter display name for this device"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+            />
+            <Space>
+              <Button type="primary" onClick={handleSaveDisplayName}>
+                Save Name
+              </Button>
+            </Space>
+          </Space>
+        </Card>
+
+        <Card title="Updated Address">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">
+              Current Address: {installAddress || '-'}
+            </Typography.Text>
+            <Typography.Text type="secondary">
+              Geocoded Coordinates:{' '}
+              {profileLat !== null && profileLng !== null ? `${profileLat.toFixed(6)}, ${profileLng.toFixed(6)}` : '-'}
+            </Typography.Text>
+            <Input.TextArea
+              rows={3}
+              placeholder="Enter installation address for this device"
+              value={installAddress}
+              onChange={(e) => setInstallAddress(e.target.value)}
+            />
+            <Space>
+              <Button type="primary" onClick={handleSaveAddress}>
+                Save Address
+              </Button>
+            </Space>
+          </Space>
         </Card>
       </Space>
     </PageContainer>

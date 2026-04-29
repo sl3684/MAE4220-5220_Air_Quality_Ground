@@ -26,5 +26,14 @@ router.post(
 
 router.get('/readings', sensorController.getReadings);
 router.get('/readings/stream', sensorController.streamReadings);
+router.get('/devices/:device_id/profile', sensorController.getDeviceProfile);
+router.put(
+  '/devices/:device_id/profile',
+  [
+    body('display_name').optional().isString().withMessage('display_name must be a string'),
+    body('install_address').optional().isString().withMessage('install_address must be a string'),
+  ],
+  sensorController.upsertDeviceProfile
+);
 
 module.exports = router;

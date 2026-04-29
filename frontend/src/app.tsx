@@ -1,4 +1,5 @@
 import { LinkOutlined } from '@ant-design/icons';
+import { Button } from 'antd';
 import type { Settings as LayoutSettings } from '@ant-design/pro-components';
 import type { RequestConfig, RunTimeLayoutConfig } from '@umijs/max';
 import { Link } from '@umijs/max';
@@ -25,10 +26,30 @@ export async function getInitialState(): Promise<{
 export const layout: RunTimeLayoutConfig = ({
   initialState,
 }) => {
+  const hasAdminToken =
+    typeof window !== 'undefined' && Boolean(window.localStorage.getItem('admin_token'));
+
   return {
     actionsRender: () => [
       <Question key="doc" />,
       <SelectLang key="SelectLang" />,
+      ...(typeof window !== 'undefined' &&
+      window.location.pathname.startsWith('/admin') &&
+      hasAdminToken
+        ? [
+            <Button
+              key="logout"
+              type="link"
+              onClick={() => {
+                window.localStorage.removeItem('admin_token');
+                window.localStorage.removeItem('admin_username');
+                window.location.assign('/');
+              }}
+            >
+              Logout
+            </Button>,
+          ]
+        : []),
     ],
     footerRender: () => <Footer />,
     bgLayoutImgList: [

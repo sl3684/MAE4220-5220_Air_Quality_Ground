@@ -27,11 +27,13 @@ export default [
     path: '/admin',
     name: 'adminDashboard',
     icon: 'dashboard',
+    access: 'canAdmin',
     component: './admin/Dashboard',
   },
   {
     path: '/admin/device/:deviceId',
     layout: false,
+    access: 'canAdmin',
     component: './admin/DeviceDetail',
   },
   {

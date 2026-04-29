@@ -1,9 +1,10 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Card, Col, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet';
+import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
@@ -44,7 +45,30 @@ type ApiResponse = {
   data: ApiReading[];
 };
 
+type DeviceProfileResponse = {
+  message: string;
+  data: {
+    device_id: string;
+    display_name: string;
+    profile_lat: number | null;
+    profile_lng: number | null;
+  };
+};
+
 const GENEVA_CENTER: LatLngExpression = [42.8689, -76.9850];
+
+const MapFocusController: React.FC<{ lat: number; lng: number }> = ({ lat, lng }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    map.flyTo([lat, lng], Math.max(map.getZoom(), 15), {
+      animate: true,
+      duration: 0.8,
+    });
+  }, [lat, lng, map]);
+
+  return null;
+};
 
 function markerColor(status: SensorStatus): string {
   switch (status) {
@@ -90,24 +114,57 @@ const Welcome: React.FC = () => {
       }
 
       const payload = (await response.json()) as ApiResponse;
-      const mappedSensors: Sensor[] = payload.data
-        .filter((item) => item.device_id && item.lat !== null && item.lng !== null)
-        .map((item) => ({
-          id: item.device_id,
-          name: item.name ?? item.device_id,
-          status: item.status ?? 'offline',
-          lastUpdated: item.created_at,
-          methane: item.methane ?? 0,
-          h2s: item.h2s ?? 0,
-          voc: item.voc ?? 0,
-          nox: item.nox ?? 0,
-          temperature: item.temperature ?? 0,
-          humidity: item.humidity ?? 0,
-          lat: item.lat ?? GENEVA_CENTER[0],
-          lng: item.lng ?? GENEVA_CENTER[1],
-        }));
+      const latestByDevice = new Map<string, ApiReading>();
+      payload.data.forEach((item) => {
+        if (!item.device_id || item.lat === null || item.lng === null) return;
+        const prev = latestByDevice.get(item.device_id);
+        if (!prev || new Date(item.created_at).getTime() > new Date(prev.created_at).getTime()) {
+          latestByDevice.set(item.device_id, item);
+        }
+      });
 
-      setSensors(mappedSensors);
+      const baseSensors: Sensor[] = Array.from(latestByDevice.values()).map((item) => ({
+        id: item.device_id,
+        name: item.name ?? item.device_id,
+        status: item.status ?? 'offline',
+        lastUpdated: item.created_at,
+        methane: item.methane ?? 0,
+        h2s: item.h2s ?? 0,
+        voc: item.voc ?? 0,
+        nox: item.nox ?? 0,
+        temperature: item.temperature ?? 0,
+        humidity: item.humidity ?? 0,
+        lat: item.lat ?? GENEVA_CENTER[0],
+        lng: item.lng ?? GENEVA_CENTER[1],
+      }));
+
+      const mergedSensors = await Promise.all(
+        baseSensors.map(async (sensor) => {
+          try {
+            const profileRes = await fetch(
+              `http://localhost:3000/api/devices/${encodeURIComponent(sensor.id)}/profile`,
+            );
+            if (!profileRes.ok) {
+              return sensor;
+            }
+            const profilePayload = (await profileRes.json()) as DeviceProfileResponse;
+            const displayName = profilePayload.data.display_name?.trim();
+            const profileLat = profilePayload.data.profile_lat;
+            const profileLng = profilePayload.data.profile_lng;
+
+            return {
+              ...sensor,
+              name: displayName || sensor.name,
+              lat: typeof profileLat === 'number' ? profileLat : sensor.lat,
+              lng: typeof profileLng === 'number' ? profileLng : sensor.lng,
+            };
+          } catch {
+            return sensor;
+          }
+        }),
+      );
+
+      setSensors(mergedSensors);
       setFetchError(null);
     } catch (error) {
       setFetchError(error instanceof Error ? error.message : 'Failed to fetch readings');
@@ -148,6 +205,31 @@ const Welcome: React.FC = () => {
   const selected = useMemo(
     () => sensors.find((s) => s.id === selectedId) ?? null,
     [selectedId, sensors],
+  );
+
+  const columns: ColumnsType<Sensor> = useMemo(
+    () => [
+      { title: 'Device ID', dataIndex: 'id', key: 'id' },
+      { title: 'Device Name', dataIndex: 'name', key: 'name' },
+      {
+        title: 'Status',
+        key: 'status',
+        render: (_, row) => <Tag {...statusTagProps(row.status)} />,
+      },
+      { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
+      { title: 'Temp (C)', dataIndex: 'temperature', key: 'temperature' },
+      { title: 'Last Updated', dataIndex: 'lastUpdated', key: 'lastUpdated' },
+      {
+        title: 'Map',
+        key: 'map',
+        render: (_, row) => (
+          <Button size="small" onClick={() => setSelectedId(row.id)}>
+            Locate on Map
+          </Button>
+        ),
+      },
+    ],
+    [],
   );
 
   return (
@@ -207,6 +289,7 @@ const Welcome: React.FC = () => {
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
+                {selected ? <MapFocusController lat={selected.lat} lng={selected.lng} /> : null}
                 {sensors.map((sensor) => {
                   const active = selectedId === sensor.id;
                   return (
@@ -362,6 +445,17 @@ const Welcome: React.FC = () => {
             </Space>
           </Col>
         </Row>
+        <Card title="Sensor List">
+          <Table<Sensor>
+            rowKey="id"
+            columns={columns}
+            dataSource={sensors}
+            pagination={{ pageSize: 8 }}
+            onRow={(record) => ({
+              onClick: () => setSelectedId(record.id),
+            })}
+          />
+        </Card>
       </Space>
     </PageContainer>
   );

@@ -112,13 +112,14 @@ const Login: React.FC = () => {
 
       if (mode === 'login' && payload.data?.token) {
         localStorage.setItem('admin_token', payload.data.token);
+        localStorage.setItem('admin_username', username);
       }
       if (mode === 'register') {
         message.success('Registration successful, please log in');
         setMode('login');
       } else {
         message.success('Login successful');
-        history.push('/admin');
+        window.location.assign('/admin');
       }
       return true;
     } catch (error) {

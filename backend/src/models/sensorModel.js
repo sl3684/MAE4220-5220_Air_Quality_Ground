@@ -33,6 +33,28 @@ const ensureSensorReadingsSchema = async () => {
   `);
 };
 
+const ensureDeviceProfilesSchema = async () => {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS device_profiles (
+      device_id TEXT PRIMARY KEY,
+      display_name TEXT DEFAULT '',
+      install_address TEXT DEFAULT '',
+      profile_lat DOUBLE PRECISION,
+      profile_lng DOUBLE PRECISION,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  await pool.query(`
+    ALTER TABLE device_profiles
+    ADD COLUMN IF NOT EXISTS display_name TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS install_address TEXT DEFAULT '',
+    ADD COLUMN IF NOT EXISTS profile_lat DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS profile_lng DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+  `);
+};
+
 exports.insertReading = async ({
   device_id,
   name,
@@ -127,4 +149,72 @@ exports.getFilteredReadings = async ({ id, hours, device_id }) => {
 
   const result = await pool.query(query, values);
   return result.rows;
+};
+
+exports.getLatestReadingByDeviceId = async (device_id) => {
+  await ensureSensorReadingsSchema();
+  const result = await pool.query(
+    `
+      SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
+      FROM sensor_readings
+      WHERE device_id = $1
+      ORDER BY created_at DESC
+      LIMIT 1;
+    `,
+    [device_id],
+  );
+  return result.rows[0] || null;
+};
+
+exports.getDeviceProfile = async (device_id) => {
+  await ensureDeviceProfilesSchema();
+  const result = await pool.query(
+    `
+      SELECT device_id, display_name, install_address, profile_lat, profile_lng, updated_at
+      FROM device_profiles
+      WHERE device_id = $1
+      LIMIT 1;
+    `,
+    [device_id],
+  );
+
+  if (result.rows[0]) {
+    return result.rows[0];
+  }
+
+  return {
+    device_id,
+    display_name: '',
+    install_address: '',
+    profile_lat: null,
+    profile_lng: null,
+    updated_at: null,
+  };
+};
+
+exports.upsertDeviceProfile = async ({
+  device_id,
+  display_name,
+  install_address,
+  profile_lat,
+  profile_lng,
+}) => {
+  await ensureDeviceProfilesSchema();
+  const result = await pool.query(
+    `
+      INSERT INTO device_profiles (device_id, display_name, install_address, profile_lat, profile_lng, updated_at)
+      VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+      ON CONFLICT (device_id)
+      DO UPDATE SET
+        display_name = EXCLUDED.display_name,
+        install_address = EXCLUDED.install_address,
+        profile_lat = EXCLUDED.profile_lat,
+        profile_lng = EXCLUDED.profile_lng,
+        updated_at = CURRENT_TIMESTAMP
+      RETURNING device_id, display_name, install_address, profile_lat, profile_lng, updated_at;
+    `,
+    [device_id, display_name, install_address, profile_lat, profile_lng],
+  );
+
+  return result.rows[0];
 };

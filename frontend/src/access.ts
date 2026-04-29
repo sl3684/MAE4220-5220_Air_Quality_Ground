@@ -4,5 +4,10 @@
 export default function access(
   _initialState: { currentUser?: API.CurrentUser } | undefined,
 ) {
-  return {};
+  const hasAdminToken =
+    typeof window !== 'undefined' && Boolean(window.localStorage.getItem('admin_token'));
+
+  return {
+    canAdmin: hasAdminToken,
+  };
 }

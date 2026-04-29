@@ -4,7 +4,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { CircleMarker, MapContainer, Popup, TileLayer } from 'react-leaflet';
+import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
@@ -33,6 +33,7 @@ type ApiResponse = {
 type DeviceRow = {
   key: string;
   deviceId: string;
+  displayName?: string;
   name: string;
   status: SensorStatus;
   methane: number;
@@ -41,6 +42,16 @@ type DeviceRow = {
   lat: number;
   lng: number;
   lastUpdated: string;
+};
+
+type DeviceProfileResponse = {
+  message: string;
+  data: {
+    device_id: string;
+    display_name: string;
+    profile_lat: number | null;
+    profile_lng: number | null;
+  };
 };
 
 const GENEVA_CENTER: LatLngExpression = [42.8689, -76.985];
@@ -57,6 +68,22 @@ const markerColorMap: Record<SensorStatus, string> = {
   warning: '#fa8c16',
   alert: '#f5222d',
   offline: '#8c8c8c',
+};
+
+const MapFocusController: React.FC<{
+  lat: number;
+  lng: number;
+}> = ({ lat, lng }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    map.flyTo([lat, lng], Math.max(map.getZoom(), 15), {
+      animate: true,
+      duration: 0.8,
+    });
+  }, [lat, lng, map]);
+
+  return null;
 };
 
 const toDeviceRows = (readings: ApiReading[]): DeviceRow[] => {
@@ -90,6 +117,8 @@ const AdminDashboard: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const adminName =
+    typeof window !== 'undefined' ? window.localStorage.getItem('admin_username') : null;
 
   const loadReadings = useCallback(async () => {
     try {
@@ -98,7 +127,31 @@ const AdminDashboard: React.FC = () => {
         throw new Error(`Failed to fetch readings: ${response.status}`);
       }
       const payload = (await response.json()) as ApiResponse;
-      setDevices(toDeviceRows(payload.data));
+      const baseRows = toDeviceRows(payload.data);
+      const rowsWithProfiles = await Promise.all(
+        baseRows.map(async (row) => {
+          try {
+            const profileRes = await fetch(
+              `http://localhost:3000/api/devices/${encodeURIComponent(row.deviceId)}/profile`,
+            );
+            if (!profileRes.ok) return row;
+            const profilePayload = (await profileRes.json()) as DeviceProfileResponse;
+            const displayName = profilePayload.data.display_name?.trim();
+            return {
+              ...row,
+              displayName: displayName || undefined,
+              name: displayName || row.name,
+              lat:
+                typeof profilePayload.data.profile_lat === 'number' ? profilePayload.data.profile_lat : row.lat,
+              lng:
+                typeof profilePayload.data.profile_lng === 'number' ? profilePayload.data.profile_lng : row.lng,
+            };
+          } catch {
+            return row;
+          }
+        }),
+      );
+      setDevices(rowsWithProfiles);
       setFetchError(null);
     } catch (error) {
       setFetchError(error instanceof Error ? error.message : 'Failed to fetch readings');
@@ -164,7 +217,7 @@ const AdminDashboard: React.FC = () => {
         title: 'Action',
         key: 'action',
         render: (_, row) => (
-          <Button type="link" onClick={() => history.push(`/admin/device/${row.deviceId}`)}>
+          <Button type="primary" size="small" onClick={() => history.push(`/admin/device/${row.deviceId}`)}>
             Review
           </Button>
         ),
@@ -173,7 +226,7 @@ const AdminDashboard: React.FC = () => {
         title: 'Map',
         key: 'map',
         render: (_, row) => (
-          <Button type="link" onClick={() => setSelectedId(row.deviceId)}>
+          <Button size="small" onClick={() => setSelectedId(row.deviceId)}>
             Locate on Map
           </Button>
         ),
@@ -181,6 +234,8 @@ const AdminDashboard: React.FC = () => {
     ],
     [],
   );
+
+  const focusedDevice = selectedId ? devices.find((d) => d.deviceId === selectedId) ?? null : null;
 
   return (
     <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
@@ -190,6 +245,9 @@ const AdminDashboard: React.FC = () => {
             <Typography.Title level={3} style={{ margin: 0 }}>
               Admin Dashboard
             </Typography.Title>
+            <Typography.Text type="secondary">
+              Welcome, {adminName || 'Manager'}
+            </Typography.Text>
             <Tag color={streamConnected ? 'success' : 'warning'}>
               {streamConnected ? 'Live Stream Connected' : 'Stream Reconnecting'}
             </Tag>
@@ -208,6 +266,7 @@ const AdminDashboard: React.FC = () => {
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
             />
+            {focusedDevice ? <MapFocusController lat={focusedDevice.lat} lng={focusedDevice.lng} /> : null}
             {devices.map((device) => {
               const active = selectedId === device.deviceId;
               return (
