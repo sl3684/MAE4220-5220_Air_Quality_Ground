@@ -10,6 +10,7 @@ import { Button, Tabs, message } from 'antd';
 import { createStyles } from 'antd-style';
 import React, { useMemo, useState } from 'react';
 import { Footer } from '@/components';
+import { buildApiUrl } from '@/utils/apiBase';
 import Settings from '../../../../config/defaultSettings';
 
 const useStyles = createStyles(({ token }) => {
@@ -95,7 +96,7 @@ const Login: React.FC = () => {
     const endpoint = mode === 'register' ? '/api/admins/register' : '/api/admins/login';
 
     try {
-      const response = await fetch(`http://localhost:3000${endpoint}`, {
+      const response = await fetch(buildApiUrl(endpoint), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),

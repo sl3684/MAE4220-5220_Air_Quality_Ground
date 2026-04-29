@@ -6,6 +6,7 @@ import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { buildApiUrl } from '@/utils/apiBase';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -153,7 +154,7 @@ const AdminDashboard: React.FC = () => {
 
   const loadReadings = useCallback(async () => {
     try {
-      const response = await fetch('http://localhost:3000/api/readings');
+      const response = await fetch(buildApiUrl('/api/readings'));
       if (!response.ok) {
         throw new Error(`Failed to fetch readings: ${response.status}`);
       }
@@ -163,7 +164,7 @@ const AdminDashboard: React.FC = () => {
         baseRows.map(async (row) => {
           try {
             const profileRes = await fetch(
-              `http://localhost:3000/api/devices/${encodeURIComponent(row.deviceId)}/profile`,
+              buildApiUrl(`/api/devices/${encodeURIComponent(row.deviceId)}/profile`),
             );
             if (!profileRes.ok) return row;
             const profilePayload = (await profileRes.json()) as DeviceProfileResponse;
@@ -194,7 +195,7 @@ const AdminDashboard: React.FC = () => {
   }, [loadReadings]);
 
   useEffect(() => {
-    const eventSource = new EventSource('http://localhost:3000/api/readings/stream');
+    const eventSource = new EventSource(buildApiUrl('/api/readings/stream'));
     eventSource.addEventListener('connected', () => setStreamConnected(true));
     eventSource.addEventListener('reading-created', () => {
       loadReadings();
@@ -306,7 +307,9 @@ const AdminDashboard: React.FC = () => {
     setHistoryLoading(true);
     try {
       const response = await fetch(
-        `http://localhost:3000/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+        buildApiUrl(
+          `/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+        ),
       );
       if (!response.ok) {
         throw new Error(`Failed to fetch history: ${response.status}`);
@@ -331,7 +334,9 @@ const AdminDashboard: React.FC = () => {
       setTrendLoading(true);
       try {
         const response = await fetch(
-          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(focusedDevice.deviceId)}&hours=${ADMIN_TREND_WINDOW_HOURS}`,
+          buildApiUrl(
+            `/api/readings?device_id=${encodeURIComponent(focusedDevice.deviceId)}&hours=${ADMIN_TREND_WINDOW_HOURS}`,
+          ),
         );
         if (!response.ok) {
           throw new Error(`Failed to fetch trend: ${response.status}`);

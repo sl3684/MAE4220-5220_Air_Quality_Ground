@@ -2,6 +2,7 @@ import { PageContainer } from '@ant-design/pro-components';
 import { Button, Card, Descriptions, Input, Select, Space, Tag, Typography, message } from 'antd';
 import { history, useParams } from '@umijs/max';
 import React, { useEffect, useMemo, useState } from 'react';
+import { buildApiUrl } from '@/utils/apiBase';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -61,7 +62,7 @@ const DeviceDetail: React.FC = () => {
     const loadDeviceProfile = async () => {
       try {
         const response = await fetch(
-          `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
+          buildApiUrl(`/api/devices/${encodeURIComponent(deviceId)}/profile`),
         );
         if (!response.ok) throw new Error(`Failed to fetch device profile: ${response.status}`);
         const payload = (await response.json()) as DeviceProfileResponse;
@@ -87,7 +88,9 @@ const DeviceDetail: React.FC = () => {
       setTrendLoading(true);
       try {
         const response = await fetch(
-          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(deviceId)}&hours=${trendRange}`,
+          buildApiUrl(
+            `/api/readings?device_id=${encodeURIComponent(deviceId)}&hours=${trendRange}`,
+          ),
         );
         if (!response.ok) throw new Error(`Failed to fetch trend: ${response.status}`);
         const payload = (await response.json()) as { message: string; data: ApiReading[] };
@@ -183,17 +186,14 @@ const DeviceDetail: React.FC = () => {
 
   const handleSaveDisplayName = async () => {
     try {
-      const response = await fetch(
-        `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            display_name: displayName.trim(),
-            install_address: installAddress,
-          }),
-        },
-      );
+      const response = await fetch(buildApiUrl(`/api/devices/${encodeURIComponent(deviceId)}/profile`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_name: displayName.trim(),
+          install_address: installAddress,
+        }),
+      });
       if (!response.ok) throw new Error(`Failed to save display name: ${response.status}`);
       const payload = (await response.json()) as DeviceProfileResponse;
       setProfileLat(payload.data.profile_lat);
@@ -206,17 +206,14 @@ const DeviceDetail: React.FC = () => {
 
   const handleSaveAddress = async () => {
     try {
-      const response = await fetch(
-        `http://localhost:3000/api/devices/${encodeURIComponent(deviceId)}/profile`,
-        {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            display_name: displayName,
-            install_address: installAddress.trim(),
-          }),
-        },
-      );
+      const response = await fetch(buildApiUrl(`/api/devices/${encodeURIComponent(deviceId)}/profile`), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          display_name: displayName,
+          install_address: installAddress.trim(),
+        }),
+      });
       if (!response.ok) throw new Error(`Failed to save address: ${response.status}`);
       const payload = (await response.json()) as DeviceProfileResponse;
       setProfileLat(payload.data.profile_lat);

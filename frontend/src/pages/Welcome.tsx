@@ -19,6 +19,7 @@ import type { LatLngExpression } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { buildApiUrl } from '@/utils/apiBase';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -131,7 +132,7 @@ const Welcome: React.FC = () => {
 
   const loadReadings = useCallback(async () => {
     try {
-      const response = await fetch('http://localhost:3000/api/readings');
+      const response = await fetch(buildApiUrl('/api/readings'));
       if (!response.ok) {
         throw new Error(`Failed to fetch readings: ${response.status}`);
       }
@@ -165,7 +166,7 @@ const Welcome: React.FC = () => {
         baseSensors.map(async (sensor) => {
           try {
             const profileRes = await fetch(
-              `http://localhost:3000/api/devices/${encodeURIComponent(sensor.id)}/profile`,
+              buildApiUrl(`/api/devices/${encodeURIComponent(sensor.id)}/profile`),
             );
             if (!profileRes.ok) {
               return sensor;
@@ -199,7 +200,7 @@ const Welcome: React.FC = () => {
   }, [loadReadings]);
 
   useEffect(() => {
-    const eventSource = new EventSource('http://localhost:3000/api/readings/stream');
+    const eventSource = new EventSource(buildApiUrl('/api/readings/stream'));
 
     eventSource.addEventListener('connected', () => {
       setStreamConnected(true);
@@ -295,7 +296,9 @@ const Welcome: React.FC = () => {
     setHistoryLoading(true);
     try {
       const response = await fetch(
-        `http://localhost:3000/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+        buildApiUrl(
+          `/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+        ),
       );
       if (!response.ok) {
         throw new Error(`Failed to fetch history: ${response.status}`);
@@ -318,7 +321,9 @@ const Welcome: React.FC = () => {
       setTrendLoading(true);
       try {
         const response = await fetch(
-          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(selectedId)}&hours=${TREND_WINDOW_HOURS}`,
+          buildApiUrl(
+            `/api/readings?device_id=${encodeURIComponent(selectedId)}&hours=${TREND_WINDOW_HOURS}`,
+          ),
         );
         if (!response.ok) {
           throw new Error(`Failed to fetch trend: ${response.status}`);
