@@ -177,14 +177,7 @@ const Welcome: React.FC = () => {
                 style={{ cursor: 'pointer' }}
                 onClick={() => history.push('/login?mode=login')}
               >
-                管理员登录
-              </Tag>
-              <Tag
-                color="purple"
-                style={{ cursor: 'pointer' }}
-                onClick={() => history.push('/login?mode=register')}
-              >
-                管理员注册
+                Admin Login
               </Tag>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
                 Last updated: {sensors[0]?.lastUpdated ?? 'N/A'}

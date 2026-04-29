@@ -8,7 +8,7 @@ import {
 } from '@umijs/max';
 import { Button, Tabs, message } from 'antd';
 import { createStyles } from 'antd-style';
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Footer } from '@/components';
 import Settings from '../../../../config/defaultSettings';
 
@@ -39,11 +39,17 @@ const useStyles = createStyles(({ token }) => {
     container: {
       display: 'flex',
       flexDirection: 'column',
-      height: '100vh',
-      overflow: 'auto',
+      minHeight: '100vh',
+      overflow: 'hidden',
       backgroundImage:
         "url('https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/V-_oS6r-i7wAAAAAAAAAAAAAFl94AQBr')",
       backgroundSize: '100% 100%',
+      '& .ant-pro-form-login-divider': {
+        display: 'none',
+      },
+      '& .ant-divider': {
+        display: 'none',
+      },
     },
   };
 });
@@ -67,6 +73,7 @@ const Login: React.FC = () => {
     const mode = q.get('mode');
     return mode === 'register' ? 'register' : 'login';
   }, [location.search]);
+  const [mode, setMode] = useState<'login' | 'register'>(modeFromQuery);
 
   const submitAuth = async (
     mode: 'login' | 'register',
@@ -77,11 +84,11 @@ const Login: React.FC = () => {
     const confirmPassword = values.confirmPassword || '';
 
     if (!username || !password) {
-      message.error('请输入用户名和密码');
+      message.error('Please enter both username and password');
       return false;
     }
     if (mode === 'register' && password !== confirmPassword) {
-      message.error('两次密码不一致');
+      message.error('Passwords do not match');
       return false;
     }
 
@@ -99,18 +106,23 @@ const Login: React.FC = () => {
       };
 
       if (!response.ok) {
-        message.error(payload.message || `${mode === 'register' ? '注册' : '登录'}失败`);
+        message.error(payload.message || `${mode === 'register' ? 'Registration' : 'Login'} failed`);
         return false;
       }
 
       if (mode === 'login' && payload.data?.token) {
         localStorage.setItem('admin_token', payload.data.token);
       }
-      message.success(mode === 'register' ? '注册成功，请登录' : '登录成功');
-      history.push('/');
+      if (mode === 'register') {
+        message.success('Registration successful, please log in');
+        setMode('login');
+      } else {
+        message.success('Login successful');
+        history.push('/admin');
+      }
       return true;
     } catch (error) {
-      message.error(error instanceof Error ? error.message : '请求失败');
+      message.error(error instanceof Error ? error.message : 'Request failed');
       return false;
     }
   };
@@ -121,7 +133,7 @@ const Login: React.FC = () => {
         <title>
           {intl.formatMessage({
             id: 'menu.login',
-            defaultMessage: '登录页',
+            defaultMessage: 'Login',
           })}
           {Settings.title && ` - ${Settings.title}`}
         </title>
@@ -134,6 +146,10 @@ const Login: React.FC = () => {
         }}
       >
         <LoginForm
+          onFinish={(values) => submitAuth(mode, values)}
+          submitter={{
+            searchConfig: { submitText: mode === 'login' ? 'Login' : 'Register' },
+          }}
           contentStyle={{
             minWidth: 280,
             maxWidth: '75vw',
@@ -143,59 +159,49 @@ const Login: React.FC = () => {
           subTitle="Administrator authentication"
         >
           <Tabs
-            defaultActiveKey={modeFromQuery}
+            activeKey={mode}
+            onChange={(activeKey) => setMode(activeKey as 'login' | 'register')}
             items={[
               {
                 key: 'login',
-                label: '管理员登录',
-                children: (
-                  <LoginForm
-                    submitter={{ searchConfig: { submitText: '登录' } }}
-                    onFinish={(values) => submitAuth('login', values)}
-                  >
-                    <ProFormText
-                      name="username"
-                      placeholder="管理员用户名"
-                      rules={[{ required: true, message: '请输入用户名' }]}
-                    />
-                    <ProFormText.Password
-                      name="password"
-                      placeholder="密码"
-                      rules={[{ required: true, message: '请输入密码' }]}
-                    />
-                  </LoginForm>
-                ),
+                label: 'Admin Login',
+                children: null,
               },
               {
                 key: 'register',
-                label: '管理员注册',
-                children: (
-                  <LoginForm
-                    submitter={{ searchConfig: { submitText: '注册' } }}
-                    onFinish={(values) => submitAuth('register', values)}
-                  >
-                    <ProFormText
-                      name="username"
-                      placeholder="管理员用户名"
-                      rules={[{ required: true, message: '请输入用户名' }]}
-                    />
-                    <ProFormText.Password
-                      name="password"
-                      placeholder="密码（至少6位）"
-                      rules={[{ required: true, message: '请输入密码' }]}
-                    />
-                    <ProFormText.Password
-                      name="confirmPassword"
-                      placeholder="确认密码"
-                      rules={[{ required: true, message: '请确认密码' }]}
-                    />
-                  </LoginForm>
-                ),
+                label: 'Admin Register',
+                children: null,
               },
             ]}
           />
-          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
-            <Button onClick={() => history.push('/')}>返回首页</Button>
+          <ProFormText
+            name="username"
+            placeholder="Admin username"
+            rules={[{ required: true, message: 'Please enter username' }]}
+          />
+          <ProFormText.Password
+            name="password"
+            placeholder={mode === 'login' ? 'Password' : 'Password (at least 6 characters)'}
+            rules={[{ required: true, message: 'Please enter password' }]}
+          />
+          {mode === 'register' ? (
+            <ProFormText.Password
+              name="confirmPassword"
+              placeholder="Confirm password"
+              rules={[{ required: true, message: 'Please confirm password' }]}
+            />
+          ) : null}
+          <div style={{ textAlign: 'center', marginTop: 8, marginBottom: 14 }}>
+            {mode === 'login' ? (
+              <a onClick={() => setMode('register')}>Don't have an account? Go to Register</a>
+            ) : (
+              <a onClick={() => setMode('login')}>Already have an account? Go to Login</a>
+            )}
+          </div>
+          <div style={{ marginTop: 24, marginBottom: 18 }}>
+            <Button block size="large" onClick={() => history.push('/')}>
+              Back to Home
+            </Button>
           </div>
         </LoginForm>
       </div>

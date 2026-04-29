@@ -24,6 +24,17 @@ export default [
     component: './Welcome',
   },
   {
+    path: '/admin',
+    name: 'adminDashboard',
+    icon: 'dashboard',
+    component: './admin/Dashboard',
+  },
+  {
+    path: '/admin/device/:deviceId',
+    layout: false,
+    component: './admin/DeviceDetail',
+  },
+  {
     component: '404',
     layout: false,
     path: './*',
