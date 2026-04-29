@@ -1,5 +1,18 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
+import {
+  Button,
+  Card,
+  Col,
+  InputNumber,
+  Row,
+  Select,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+  message,
+} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
@@ -44,6 +57,7 @@ type ApiResponse = {
   message: string;
   data: ApiReading[];
 };
+type TrendMetric = 'methane' | 'h2s' | 'voc' | 'nox' | 'temperature' | 'humidity';
 
 type DeviceProfileResponse = {
   message: string;
@@ -56,6 +70,8 @@ type DeviceProfileResponse = {
 };
 
 const GENEVA_CENTER: LatLngExpression = [42.8689, -76.9850];
+const NON_ADMIN_HISTORY_MAX_HOURS = 24;
+const TREND_WINDOW_HOURS = 24;
 
 const MapFocusController: React.FC<{ lat: number; lng: number }> = ({ lat, lng }) => {
   const map = useMap();
@@ -105,6 +121,13 @@ const Welcome: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
+  const [historyRows, setHistoryRows] = useState<ApiReading[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyDeviceId, setHistoryDeviceId] = useState<string | null>(null);
+  const [historyHours, setHistoryHours] = useState<number>(24);
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('methane');
+  const [trendRows, setTrendRows] = useState<ApiReading[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
 
   const loadReadings = useCallback(async () => {
     try {
@@ -202,6 +225,18 @@ const Welcome: React.FC = () => {
     }
   }, [selectedId, sensors]);
 
+  useEffect(() => {
+    if (!historyDeviceId && sensors.length > 0) {
+      setHistoryDeviceId(sensors[0].id);
+    }
+  }, [historyDeviceId, sensors]);
+
+  useEffect(() => {
+    if (!selectedId && sensors.length > 0) {
+      setSelectedId(sensors[0].id);
+    }
+  }, [selectedId, sensors]);
+
   const selected = useMemo(
     () => sensors.find((s) => s.id === selectedId) ?? null,
     [selectedId, sensors],
@@ -231,6 +266,151 @@ const Welcome: React.FC = () => {
     ],
     [],
   );
+
+  const historyColumns: ColumnsType<ApiReading> = useMemo(
+    () => [
+      { title: 'Time', dataIndex: 'created_at', key: 'created_at' },
+      { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
+      { title: 'H2S (ppm)', dataIndex: 'h2s', key: 'h2s' },
+      { title: 'VOC (ppb)', dataIndex: 'voc', key: 'voc' },
+      { title: 'NOx (ppb)', dataIndex: 'nox', key: 'nox' },
+      { title: 'Temp (C)', dataIndex: 'temperature', key: 'temperature' },
+      { title: 'Humidity (%)', dataIndex: 'humidity', key: 'humidity' },
+    ],
+    [],
+  );
+
+  const handleQueryHistory = useCallback(async () => {
+    if (!historyDeviceId) {
+      message.warning('Please select a device first');
+      return;
+    }
+
+    const safeHours = Math.max(1, Math.min(NON_ADMIN_HISTORY_MAX_HOURS, historyHours || 24));
+    if (safeHours !== historyHours) {
+      setHistoryHours(safeHours);
+      message.info(`Non-admin history window is limited to ${NON_ADMIN_HISTORY_MAX_HOURS} hours`);
+    }
+
+    setHistoryLoading(true);
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch history: ${response.status}`);
+      }
+      const payload = (await response.json()) as ApiResponse;
+      setHistoryRows(payload.data);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Failed to fetch history');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyDeviceId, historyHours]);
+
+  useEffect(() => {
+    const loadTrend = async () => {
+      if (!selectedId) {
+        setTrendRows([]);
+        return;
+      }
+      setTrendLoading(true);
+      try {
+        const response = await fetch(
+          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(selectedId)}&hours=${TREND_WINDOW_HOURS}`,
+        );
+        if (!response.ok) {
+          throw new Error(`Failed to fetch trend: ${response.status}`);
+        }
+        const payload = (await response.json()) as ApiResponse;
+        const sorted = [...payload.data].sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+        );
+        setTrendRows(sorted);
+      } catch {
+        setTrendRows([]);
+      } finally {
+        setTrendLoading(false);
+      }
+    };
+    loadTrend();
+  }, [selectedId]);
+
+  const trendConfig = useMemo(() => {
+    const labels: Record<TrendMetric, string> = {
+      methane: 'CH4',
+      h2s: 'H2S',
+      voc: 'VOC',
+      nox: 'NOx',
+      temperature: 'Temp',
+      humidity: 'Humidity',
+    };
+    const units: Record<TrendMetric, string> = {
+      methane: 'ppm',
+      h2s: 'ppm',
+      voc: 'ppb',
+      nox: 'ppb',
+      temperature: 'C',
+      humidity: '%',
+    };
+    return { label: labels[trendMetric], unit: units[trendMetric] };
+  }, [trendMetric]);
+
+  const trendSeries = useMemo(() => {
+    return trendRows.map((row) => {
+      const numeric = Number(row[trendMetric]);
+      return {
+        time: row.created_at,
+        value: Number.isFinite(numeric) ? numeric : 0,
+      };
+    });
+  }, [trendRows, trendMetric]);
+
+  const trendPoints = useMemo(() => {
+    const width = 760;
+    const height = 180;
+    const padLeft = 48;
+    const padRight = 16;
+    const padTop = 16;
+    const padBottom = 28;
+    if (trendSeries.length === 0) {
+      return { polyline: '', circles: [] as Array<{ x: number; y: number; time: string; value: number }> };
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min || 1;
+    const plotWidth = width - padLeft - padRight;
+    const plotHeight = height - padTop - padBottom;
+    const stepX = trendSeries.length > 1 ? plotWidth / (trendSeries.length - 1) : 0;
+    const circles = trendSeries.map((item, index) => {
+      const x = padLeft + index * stepX;
+      const y = height - padBottom - ((item.value - min) / range) * plotHeight;
+      return { x, y, time: item.time, value: item.value };
+    });
+    const polyline = circles.map((p) => `${p.x},${p.y}`).join(' ');
+    return { polyline, circles };
+  }, [trendSeries]);
+
+  const trendAxis = useMemo(() => {
+    if (trendSeries.length === 0) {
+      return null;
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const mid = (min + max) / 2;
+    const startTime = trendSeries[0]?.time ?? '';
+    const endTime = trendSeries[trendSeries.length - 1]?.time ?? '';
+    return {
+      min,
+      mid,
+      max,
+      startTime,
+      endTime,
+    };
+  }, [trendSeries]);
 
   return (
     <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
@@ -347,7 +527,17 @@ const Welcome: React.FC = () => {
 
                     <Row gutter={[8, 8]}>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('methane')}
+                          style={
+                            trendMetric === 'methane'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="CH₄"
                             value={selected.status === 'offline' ? '—' : selected.methane}
@@ -357,7 +547,17 @@ const Welcome: React.FC = () => {
                         </Card>
                       </Col>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('h2s')}
+                          style={
+                            trendMetric === 'h2s'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="H₂S"
                             value={selected.status === 'offline' ? '—' : selected.h2s}
@@ -367,7 +567,17 @@ const Welcome: React.FC = () => {
                         </Card>
                       </Col>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('voc')}
+                          style={
+                            trendMetric === 'voc'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="VOC"
                             value={selected.status === 'offline' ? '—' : selected.voc}
@@ -377,7 +587,17 @@ const Welcome: React.FC = () => {
                         </Card>
                       </Col>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('nox')}
+                          style={
+                            trendMetric === 'nox'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="NOx"
                             value={selected.status === 'offline' ? '—' : selected.nox}
@@ -387,7 +607,17 @@ const Welcome: React.FC = () => {
                         </Card>
                       </Col>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('temperature')}
+                          style={
+                            trendMetric === 'temperature'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="Temp"
                             value={selected.status === 'offline' ? '—' : selected.temperature}
@@ -397,7 +627,17 @@ const Welcome: React.FC = () => {
                         </Card>
                       </Col>
                       <Col span={12}>
-                        <Card size="small" styles={{ body: { padding: 12 } }}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('humidity')}
+                          style={
+                            trendMetric === 'humidity'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
                           <Statistic
                             title="Humidity"
                             value={selected.status === 'offline' ? '—' : selected.humidity}
@@ -409,7 +649,7 @@ const Welcome: React.FC = () => {
                     </Row>
 
                     <Card
-                      title="Trend (Last 24h)"
+                      title={`Trend (Last 24h) - ${trendConfig.label} (${trendConfig.unit})`}
                       size="small"
                       styles={{ body: { padding: 12 } }}
                     >
@@ -419,8 +659,55 @@ const Welcome: React.FC = () => {
                           background: '#fafafa',
                           borderRadius: 4,
                           border: '1px dashed #d9d9d9',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
                         }}
-                      />
+                      >
+                        {trendLoading ? (
+                          <Typography.Text type="secondary">Loading trend...</Typography.Text>
+                        ) : trendPoints.circles.length === 0 ? (
+                          <Typography.Text type="secondary">No trend data in last 24h</Typography.Text>
+                        ) : (
+                          <svg width="100%" height="100%" viewBox="0 0 760 180" preserveAspectRatio="none">
+                            {trendAxis ? (
+                              <>
+                                <line x1="48" y1="16" x2="48" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                                <line x1="48" y1="152" x2="744" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                                <text x="4" y="22" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.max.toFixed(2)}
+                                </text>
+                                <text x="4" y="88" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.mid.toFixed(2)}
+                                </text>
+                                <text x="4" y="154" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.min.toFixed(2)}
+                                </text>
+                                <text x="48" y="172" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.startTime}
+                                </text>
+                                <text x="560" y="172" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.endTime}
+                                </text>
+                              </>
+                            ) : null}
+                            <polyline
+                              points={trendPoints.polyline}
+                              fill="none"
+                              stroke="#1677ff"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                            {trendPoints.circles.map((p, idx) => (
+                              <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
+                                <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                              </circle>
+                            ))}
+                          </svg>
+                        )}
+                      </div>
                     </Card>
 
                     <Card title="Device Health" size="small">
@@ -455,6 +742,39 @@ const Welcome: React.FC = () => {
               onClick: () => setSelectedId(record.id),
             })}
           />
+        </Card>
+        <Card title="History Query (Last 24 Hours)">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Space wrap>
+              <Select
+                style={{ minWidth: 220 }}
+                placeholder="Select device"
+                value={historyDeviceId || undefined}
+                onChange={(value) => setHistoryDeviceId(value)}
+                options={sensors.map((sensor) => ({
+                  value: sensor.id,
+                  label: `${sensor.name} (${sensor.id})`,
+                }))}
+              />
+              <InputNumber
+                min={1}
+                max={NON_ADMIN_HISTORY_MAX_HOURS}
+                value={historyHours}
+                onChange={(value) => setHistoryHours(Number(value) || 1)}
+                addonAfter="hours"
+              />
+              <Button type="primary" onClick={handleQueryHistory} loading={historyLoading}>
+                Query History
+              </Button>
+            </Space>
+            <Table<ApiReading>
+              rowKey={(row) => `${row.device_id}-${row.id}-${row.created_at}`}
+              columns={historyColumns}
+              dataSource={historyRows}
+              loading={historyLoading}
+              pagination={{ pageSize: 8 }}
+            />
+          </Space>
         </Card>
       </Space>
     </PageContainer>

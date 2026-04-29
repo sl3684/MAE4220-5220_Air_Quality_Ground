@@ -81,6 +81,19 @@ export const layout: RunTimeLayoutConfig = ({
         ]
       : [],
     menuHeaderRender: undefined,
+    menuDataRender: (menuData) => {
+      if (typeof window === 'undefined') {
+        return menuData;
+      }
+
+      const isAdminRoute = window.location.pathname.startsWith('/admin');
+      if (!isAdminRoute) {
+        return menuData;
+      }
+
+      // In admin area, hide public welcome entry from sidebar.
+      return menuData.filter((item) => item.path !== '/');
+    },
     // 自定义 403 页面
     // unAccessible: <div>unAccessible</div>,
     // 增加一个 loading 的状态

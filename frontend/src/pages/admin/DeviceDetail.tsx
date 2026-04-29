@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Button, Card, Descriptions, Input, Space, Tag, Typography, message } from 'antd';
+import { Button, Card, Descriptions, Input, Select, Space, Tag, Typography, message } from 'antd';
 import { history, useParams } from '@umijs/max';
 import React, { useEffect, useMemo, useState } from 'react';
 
@@ -35,6 +35,7 @@ type DeviceProfileResponse = {
   message: string;
   data: DeviceProfilePayload;
 };
+type TrendMetric = 'methane' | 'h2s' | 'voc' | 'nox' | 'temperature' | 'humidity';
 
 const statusColorMap: Record<SensorStatus, string> = {
   normal: 'success',
@@ -51,6 +52,10 @@ const DeviceDetail: React.FC = () => {
   const [installAddress, setInstallAddress] = useState('');
   const [profileLat, setProfileLat] = useState<number | null>(null);
   const [profileLng, setProfileLng] = useState<number | null>(null);
+  const [trendRows, setTrendRows] = useState<ApiReading[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('methane');
+  const [trendRange, setTrendRange] = useState<number>(24);
 
   useEffect(() => {
     const loadDeviceProfile = async () => {
@@ -73,7 +78,108 @@ const DeviceDetail: React.FC = () => {
     if (deviceId) loadDeviceProfile();
   }, [deviceId]);
 
+  useEffect(() => {
+    const loadTrend = async () => {
+      if (!deviceId) {
+        setTrendRows([]);
+        return;
+      }
+      setTrendLoading(true);
+      try {
+        const response = await fetch(
+          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(deviceId)}&hours=${trendRange}`,
+        );
+        if (!response.ok) throw new Error(`Failed to fetch trend: ${response.status}`);
+        const payload = (await response.json()) as { message: string; data: ApiReading[] };
+        const sorted = [...payload.data].sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+        );
+        setTrendRows(sorted);
+      } catch {
+        setTrendRows([]);
+      } finally {
+        setTrendLoading(false);
+      }
+    };
+    loadTrend();
+  }, [deviceId, trendRange]);
+
   const latest = useMemo(() => readings[0] ?? null, [readings]);
+
+  const trendConfig = useMemo(() => {
+    const labels: Record<TrendMetric, string> = {
+      methane: 'CH4',
+      h2s: 'H2S',
+      voc: 'VOC',
+      nox: 'NOx',
+      temperature: 'Temp',
+      humidity: 'Humidity',
+    };
+    const units: Record<TrendMetric, string> = {
+      methane: 'ppm',
+      h2s: 'ppm',
+      voc: 'ppb',
+      nox: 'ppb',
+      temperature: 'C',
+      humidity: '%',
+    };
+    return { label: labels[trendMetric], unit: units[trendMetric] };
+  }, [trendMetric]);
+
+  const trendSeries = useMemo(() => {
+    return trendRows.map((row) => {
+      const numeric = Number(row[trendMetric]);
+      return {
+        time: row.created_at,
+        value: Number.isFinite(numeric) ? numeric : 0,
+      };
+    });
+  }, [trendRows, trendMetric]);
+
+  const trendPoints = useMemo(() => {
+    const width = 760;
+    const height = 180;
+    const padLeft = 48;
+    const padRight = 16;
+    const padTop = 16;
+    const padBottom = 28;
+    if (trendSeries.length === 0) {
+      return { polyline: '', circles: [] as Array<{ x: number; y: number; time: string; value: number }> };
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min || 1;
+    const plotWidth = width - padLeft - padRight;
+    const plotHeight = height - padTop - padBottom;
+    const stepX = trendSeries.length > 1 ? plotWidth / (trendSeries.length - 1) : 0;
+    const circles = trendSeries.map((item, index) => {
+      const x = padLeft + index * stepX;
+      const y = height - padBottom - ((item.value - min) / range) * plotHeight;
+      return { x, y, time: item.time, value: item.value };
+    });
+    const polyline = circles.map((p) => `${p.x},${p.y}`).join(' ');
+    return { polyline, circles };
+  }, [trendSeries]);
+
+  const trendAxis = useMemo(() => {
+    if (trendSeries.length === 0) {
+      return null;
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const mid = (min + max) / 2;
+    const startTime = trendSeries[0]?.time ?? '';
+    const endTime = trendSeries[trendSeries.length - 1]?.time ?? '';
+    return {
+      min,
+      mid,
+      max,
+      startTime,
+      endTime,
+    };
+  }, [trendSeries]);
 
   const handleSaveDisplayName = async () => {
     try {
@@ -168,6 +274,92 @@ const DeviceDetail: React.FC = () => {
               </Descriptions.Item>
             </Descriptions>
           )}
+        </Card>
+
+        <Card title={`Trend - ${trendConfig.label} (${trendConfig.unit})`}>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Space wrap>
+              <Select<TrendMetric>
+                style={{ minWidth: 200 }}
+                value={trendMetric}
+                onChange={(value) => setTrendMetric(value)}
+                options={[
+                  { value: 'methane', label: 'CH4' },
+                  { value: 'h2s', label: 'H2S' },
+                  { value: 'voc', label: 'VOC' },
+                  { value: 'nox', label: 'NOx' },
+                  { value: 'temperature', label: 'Temp' },
+                  { value: 'humidity', label: 'Humidity' },
+                ]}
+              />
+              <Select<number>
+                style={{ minWidth: 180 }}
+                value={trendRange}
+                onChange={(value) => setTrendRange(value)}
+                options={[
+                  { value: 24, label: 'Last 24 Hours' },
+                  { value: 72, label: 'Last 3 Days' },
+                  { value: 168, label: 'Last 7 Days' },
+                  { value: 720, label: 'Last 30 Days' },
+                ]}
+              />
+            </Space>
+            <div
+              style={{
+                height: 180,
+                background: '#fafafa',
+                borderRadius: 4,
+                border: '1px dashed #d9d9d9',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                overflow: 'hidden',
+              }}
+            >
+              {trendLoading ? (
+                <Typography.Text type="secondary">Loading trend...</Typography.Text>
+              ) : trendPoints.circles.length === 0 ? (
+                <Typography.Text type="secondary">No trend data in selected range</Typography.Text>
+              ) : (
+                <svg width="100%" height="100%" viewBox="0 0 760 180" preserveAspectRatio="none">
+                  {trendAxis ? (
+                    <>
+                      <line x1="48" y1="16" x2="48" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                      <line x1="48" y1="152" x2="744" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                      <text x="4" y="22" fill="#8c8c8c" fontSize="10">
+                        {trendAxis.max.toFixed(2)}
+                      </text>
+                      <text x="4" y="88" fill="#8c8c8c" fontSize="10">
+                        {trendAxis.mid.toFixed(2)}
+                      </text>
+                      <text x="4" y="154" fill="#8c8c8c" fontSize="10">
+                        {trendAxis.min.toFixed(2)}
+                      </text>
+                      <text x="48" y="172" fill="#8c8c8c" fontSize="10">
+                        {trendAxis.startTime}
+                      </text>
+                      <text x="560" y="172" fill="#8c8c8c" fontSize="10">
+                        {trendAxis.endTime}
+                      </text>
+                    </>
+                  ) : null}
+                  <polyline
+                    points={trendPoints.polyline}
+                    fill="none"
+                    stroke="#1677ff"
+                    strokeWidth="2"
+                    strokeLinejoin="round"
+                    strokeLinecap="round"
+                  />
+                  {trendPoints.circles.map((p, idx) => (
+                    <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
+                      <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                    </circle>
+                  ))}
+                </svg>
+              )}
+            </div>
+          </Space>
         </Card>
 
         <Card title="Custom Display Name">

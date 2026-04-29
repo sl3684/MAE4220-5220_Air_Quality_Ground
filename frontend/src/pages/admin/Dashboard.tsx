@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Button, Card, Space, Table, Tag, Typography } from 'antd';
+import { Button, Card, Col, InputNumber, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
@@ -29,6 +29,9 @@ type ApiResponse = {
   message: string;
   data: ApiReading[];
 };
+const ADMIN_HISTORY_MAX_HOURS = 24 * 30;
+const ADMIN_TREND_WINDOW_HOURS = 24;
+type TrendMetric = 'methane' | 'h2s' | 'voc' | 'nox' | 'temperature' | 'humidity';
 
 type DeviceRow = {
   key: string;
@@ -37,6 +40,9 @@ type DeviceRow = {
   name: string;
   status: SensorStatus;
   methane: number;
+  h2s: number;
+  voc: number;
+  nox: number;
   temperature: number;
   humidity: number;
   lat: number;
@@ -68,6 +74,21 @@ const markerColorMap: Record<SensorStatus, string> = {
   warning: '#fa8c16',
   alert: '#f5222d',
   offline: '#8c8c8c',
+};
+
+const statusTagProps = (status: SensorStatus): { color: string; children: string } => {
+  switch (status) {
+    case 'normal':
+      return { color: 'success', children: 'Normal' };
+    case 'warning':
+      return { color: 'warning', children: 'Warning' };
+    case 'alert':
+      return { color: 'error', children: 'Alert' };
+    case 'offline':
+      return { color: 'default', children: 'Offline' };
+    default:
+      return { color: 'default', children: status };
+  }
 };
 
 const MapFocusController: React.FC<{
@@ -103,6 +124,9 @@ const toDeviceRows = (readings: ApiReading[]): DeviceRow[] => {
       name: item.name ?? item.device_id,
       status: item.status ?? 'offline',
       methane: item.methane ?? 0,
+      h2s: item.h2s ?? 0,
+      voc: item.voc ?? 0,
+      nox: item.nox ?? 0,
       temperature: item.temperature ?? 0,
       humidity: item.humidity ?? 0,
       lat: item.lat ?? GENEVA_CENTER[0],
@@ -117,6 +141,13 @@ const AdminDashboard: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [historyRows, setHistoryRows] = useState<ApiReading[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyDeviceId, setHistoryDeviceId] = useState<string | null>(null);
+  const [historyHours, setHistoryHours] = useState<number>(24);
+  const [trendMetric, setTrendMetric] = useState<TrendMetric>('methane');
+  const [trendRows, setTrendRows] = useState<ApiReading[]>([]);
+  const [trendLoading, setTrendLoading] = useState(false);
   const adminName =
     typeof window !== 'undefined' ? window.localStorage.getItem('admin_username') : null;
 
@@ -181,6 +212,18 @@ const AdminDashboard: React.FC = () => {
     }
   }, [devices, selectedId]);
 
+  useEffect(() => {
+    if (!historyDeviceId && devices.length > 0) {
+      setHistoryDeviceId(devices[0].deviceId);
+    }
+  }, [historyDeviceId, devices]);
+
+  useEffect(() => {
+    if (!selectedId && devices.length > 0) {
+      setSelectedId(devices[0].deviceId);
+    }
+  }, [selectedId, devices]);
+
   const columns: ColumnsType<DeviceRow> = useMemo(
     () => [
       {
@@ -235,7 +278,152 @@ const AdminDashboard: React.FC = () => {
     [],
   );
 
+  const historyColumns: ColumnsType<ApiReading> = useMemo(
+    () => [
+      { title: 'Time', dataIndex: 'created_at', key: 'created_at' },
+      { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
+      { title: 'H2S (ppm)', dataIndex: 'h2s', key: 'h2s' },
+      { title: 'VOC (ppb)', dataIndex: 'voc', key: 'voc' },
+      { title: 'NOx (ppb)', dataIndex: 'nox', key: 'nox' },
+      { title: 'Temp (C)', dataIndex: 'temperature', key: 'temperature' },
+      { title: 'Humidity (%)', dataIndex: 'humidity', key: 'humidity' },
+    ],
+    [],
+  );
+
+  const handleQueryHistory = useCallback(async () => {
+    if (!historyDeviceId) {
+      message.warning('Please select a device first');
+      return;
+    }
+
+    const safeHours = Math.max(1, Math.min(ADMIN_HISTORY_MAX_HOURS, historyHours || 24));
+    if (safeHours !== historyHours) {
+      setHistoryHours(safeHours);
+      message.info('Admin history window is limited to 30 days');
+    }
+
+    setHistoryLoading(true);
+    try {
+      const response = await fetch(
+        `http://localhost:3000/api/readings?device_id=${encodeURIComponent(historyDeviceId)}&hours=${safeHours}`,
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch history: ${response.status}`);
+      }
+      const payload = (await response.json()) as ApiResponse;
+      setHistoryRows(payload.data);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Failed to fetch history');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyDeviceId, historyHours]);
+
   const focusedDevice = selectedId ? devices.find((d) => d.deviceId === selectedId) ?? null : null;
+
+  useEffect(() => {
+    const loadTrend = async () => {
+      if (!focusedDevice?.deviceId) {
+        setTrendRows([]);
+        return;
+      }
+      setTrendLoading(true);
+      try {
+        const response = await fetch(
+          `http://localhost:3000/api/readings?device_id=${encodeURIComponent(focusedDevice.deviceId)}&hours=${ADMIN_TREND_WINDOW_HOURS}`,
+        );
+        if (!response.ok) {
+          throw new Error(`Failed to fetch trend: ${response.status}`);
+        }
+        const payload = (await response.json()) as ApiResponse;
+        const sorted = [...payload.data].sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+        );
+        setTrendRows(sorted);
+      } catch {
+        setTrendRows([]);
+      } finally {
+        setTrendLoading(false);
+      }
+    };
+    loadTrend();
+  }, [focusedDevice?.deviceId]);
+
+  const trendConfig = useMemo(() => {
+    const labels: Record<TrendMetric, string> = {
+      methane: 'CH4',
+      h2s: 'H2S',
+      voc: 'VOC',
+      nox: 'NOx',
+      temperature: 'Temp',
+      humidity: 'Humidity',
+    };
+    const units: Record<TrendMetric, string> = {
+      methane: 'ppm',
+      h2s: 'ppm',
+      voc: 'ppb',
+      nox: 'ppb',
+      temperature: 'C',
+      humidity: '%',
+    };
+    return { label: labels[trendMetric], unit: units[trendMetric] };
+  }, [trendMetric]);
+
+  const trendSeries = useMemo(() => {
+    return trendRows.map((row) => {
+      const numeric = Number(row[trendMetric]);
+      return {
+        time: row.created_at,
+        value: Number.isFinite(numeric) ? numeric : 0,
+      };
+    });
+  }, [trendRows, trendMetric]);
+
+  const trendPoints = useMemo(() => {
+    const width = 760;
+    const height = 180;
+    const padLeft = 48;
+    const padRight = 16;
+    const padTop = 16;
+    const padBottom = 28;
+    if (trendSeries.length === 0) {
+      return { polyline: '', circles: [] as Array<{ x: number; y: number; time: string; value: number }> };
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const range = max - min || 1;
+    const plotWidth = width - padLeft - padRight;
+    const plotHeight = height - padTop - padBottom;
+    const stepX = trendSeries.length > 1 ? plotWidth / (trendSeries.length - 1) : 0;
+    const circles = trendSeries.map((item, index) => {
+      const x = padLeft + index * stepX;
+      const y = height - padBottom - ((item.value - min) / range) * plotHeight;
+      return { x, y, time: item.time, value: item.value };
+    });
+    const polyline = circles.map((p) => `${p.x},${p.y}`).join(' ');
+    return { polyline, circles };
+  }, [trendSeries]);
+
+  const trendAxis = useMemo(() => {
+    if (trendSeries.length === 0) {
+      return null;
+    }
+    const values = trendSeries.map((item) => item.value);
+    const min = Math.min(...values);
+    const max = Math.max(...values);
+    const mid = (min + max) / 2;
+    const startTime = trendSeries[0]?.time ?? '';
+    const endTime = trendSeries[trendSeries.length - 1]?.time ?? '';
+    return {
+      min,
+      mid,
+      max,
+      startTime,
+      endTime,
+    };
+  }, [trendSeries]);
 
   return (
     <PageContainer title={false} breadcrumbRender={false} pageHeaderRender={false}>
@@ -255,47 +443,256 @@ const AdminDashboard: React.FC = () => {
           </Space>
         </Card>
 
-        <Card title="Device Map" styles={{ body: { padding: 0 } }}>
-          <MapContainer
-            center={GENEVA_CENTER}
-            zoom={13}
-            style={{ height: 460, width: '100%' }}
-            scrollWheelZoom
-          >
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            {focusedDevice ? <MapFocusController lat={focusedDevice.lat} lng={focusedDevice.lng} /> : null}
-            {devices.map((device) => {
-              const active = selectedId === device.deviceId;
-              return (
-                <CircleMarker
-                  key={device.deviceId}
-                  center={[device.lat, device.lng]}
-                  radius={active ? 10 : 7}
-                  pathOptions={{
-                    color: '#fff',
-                    weight: active ? 3 : 2,
-                    fillColor: markerColorMap[device.status],
-                    fillOpacity: 0.95,
-                  }}
-                  eventHandlers={{
-                    click: () => setSelectedId(device.deviceId),
-                  }}
-                >
-                  <Popup>
-                    <Space direction="vertical" size={2}>
-                      <Typography.Text strong>{device.name}</Typography.Text>
-                      <Typography.Text type="secondary">{device.deviceId}</Typography.Text>
-                      <Tag color={statusColorMap[device.status]}>{device.status.toUpperCase()}</Tag>
-                    </Space>
-                  </Popup>
-                </CircleMarker>
-              );
-            })}
-          </MapContainer>
-        </Card>
+        <Row gutter={[16, 16]}>
+          <Col xs={24} lg={17}>
+            <Card title="Monitoring Map" styles={{ body: { padding: 0 } }} style={{ borderRadius: 8 }}>
+              <MapContainer
+                center={GENEVA_CENTER}
+                zoom={13}
+                style={{ height: 560, width: '100%', borderRadius: 8 }}
+                scrollWheelZoom
+              >
+                <TileLayer
+                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                />
+                {focusedDevice ? <MapFocusController lat={focusedDevice.lat} lng={focusedDevice.lng} /> : null}
+                {devices.map((device) => {
+                  const active = selectedId === device.deviceId;
+                  return (
+                    <CircleMarker
+                      key={device.deviceId}
+                      center={[device.lat, device.lng]}
+                      radius={active ? 10 : 7}
+                      pathOptions={{
+                        color: '#fff',
+                        weight: active ? 3 : 2,
+                        fillColor: markerColorMap[device.status],
+                        fillOpacity: 0.95,
+                      }}
+                      eventHandlers={{
+                        click: () => setSelectedId(device.deviceId),
+                      }}
+                    >
+                      <Popup>
+                        <Space direction="vertical" size={2}>
+                          <Typography.Text strong>{device.name}</Typography.Text>
+                          <Typography.Text type="secondary">{device.deviceId}</Typography.Text>
+                          <Tag color={statusColorMap[device.status]}>{device.status.toUpperCase()}</Tag>
+                        </Space>
+                      </Popup>
+                    </CircleMarker>
+                  );
+                })}
+              </MapContainer>
+            </Card>
+          </Col>
+          <Col xs={24} lg={7}>
+            <Space direction="vertical" size={16} style={{ width: '100%' }}>
+              <Card title="Sensor Details" styles={{ body: { minHeight: 120 } }} style={{ borderRadius: 8 }}>
+                {!focusedDevice ? (
+                  <Typography.Text type="secondary">Select a sensor on the map</Typography.Text>
+                ) : (
+                  <Space direction="vertical" size={16} style={{ width: '100%' }}>
+                    <div>
+                      <Typography.Title level={5} style={{ margin: '0 0 8px' }}>
+                        {focusedDevice.name}
+                      </Typography.Title>
+                      <Space size="small" wrap>
+                        <Tag {...statusTagProps(focusedDevice.status)} />
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          Last updated: {focusedDevice.lastUpdated}
+                        </Typography.Text>
+                      </Space>
+                    </div>
+
+                    <Row gutter={[8, 8]}>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('methane')}
+                          style={
+                            trendMetric === 'methane'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic title="CH₄" value={focusedDevice.methane} suffix=" ppm" valueStyle={{ fontSize: 18 }} />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('h2s')}
+                          style={
+                            trendMetric === 'h2s'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic title="H₂S" value={focusedDevice.h2s} suffix=" ppm" valueStyle={{ fontSize: 18 }} />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('voc')}
+                          style={
+                            trendMetric === 'voc'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic title="VOC" value={focusedDevice.voc} suffix=" ppb" valueStyle={{ fontSize: 18 }} />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('nox')}
+                          style={
+                            trendMetric === 'nox'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic title="NOx" value={focusedDevice.nox} suffix=" ppb" valueStyle={{ fontSize: 18 }} />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('temperature')}
+                          style={
+                            trendMetric === 'temperature'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic
+                            title="Temp"
+                            value={focusedDevice.temperature}
+                            suffix=" °C"
+                            valueStyle={{ fontSize: 18 }}
+                          />
+                        </Card>
+                      </Col>
+                      <Col span={12}>
+                        <Card
+                          size="small"
+                          styles={{ body: { padding: 12 } }}
+                          hoverable
+                          onClick={() => setTrendMetric('humidity')}
+                          style={
+                            trendMetric === 'humidity'
+                              ? { borderColor: '#1677ff', boxShadow: '0 0 0 1px #1677ff inset' }
+                              : undefined
+                          }
+                        >
+                          <Statistic
+                            title="Humidity"
+                            value={focusedDevice.humidity}
+                            suffix=" %"
+                            valueStyle={{ fontSize: 18 }}
+                          />
+                        </Card>
+                      </Col>
+                    </Row>
+
+                    <Card
+                      title={`Trend (Last 24h) - ${trendConfig.label} (${trendConfig.unit})`}
+                      size="small"
+                      styles={{ body: { padding: 12 } }}
+                    >
+                      <div
+                        style={{
+                          height: 140,
+                          background: '#fafafa',
+                          borderRadius: 4,
+                          border: '1px dashed #d9d9d9',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        {trendLoading ? (
+                          <Typography.Text type="secondary">Loading trend...</Typography.Text>
+                        ) : trendPoints.circles.length === 0 ? (
+                          <Typography.Text type="secondary">No trend data in last 24h</Typography.Text>
+                        ) : (
+                          <svg width="100%" height="100%" viewBox="0 0 760 180" preserveAspectRatio="none">
+                            {trendAxis ? (
+                              <>
+                                <line x1="48" y1="16" x2="48" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                                <line x1="48" y1="152" x2="744" y2="152" stroke="#d9d9d9" strokeWidth="1" />
+                                <text x="4" y="22" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.max.toFixed(2)}
+                                </text>
+                                <text x="4" y="88" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.mid.toFixed(2)}
+                                </text>
+                                <text x="4" y="154" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.min.toFixed(2)}
+                                </text>
+                                <text x="48" y="172" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.startTime}
+                                </text>
+                                <text x="560" y="172" fill="#8c8c8c" fontSize="10">
+                                  {trendAxis.endTime}
+                                </text>
+                              </>
+                            ) : null}
+                            <polyline
+                              points={trendPoints.polyline}
+                              fill="none"
+                              stroke="#1677ff"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                              strokeLinecap="round"
+                            />
+                            {trendPoints.circles.map((p, idx) => (
+                              <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
+                                <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                              </circle>
+                            ))}
+                          </svg>
+                        )}
+                      </div>
+                    </Card>
+
+                    <Card title="Device Health" size="small">
+                      <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                        <Row justify="space-between">
+                          <Typography.Text type="secondary">Signal strength</Typography.Text>
+                          <Typography.Text>Good</Typography.Text>
+                        </Row>
+                        <Row justify="space-between">
+                          <Typography.Text type="secondary">Power</Typography.Text>
+                          <Typography.Text>Stable</Typography.Text>
+                        </Row>
+                        <Row justify="space-between">
+                          <Typography.Text type="secondary">Data uplink</Typography.Text>
+                          <Typography.Text>Active</Typography.Text>
+                        </Row>
+                      </Space>
+                    </Card>
+                  </Space>
+                )}
+              </Card>
+            </Space>
+          </Col>
+        </Row>
 
         <Card title="Device List">
           <Table<DeviceRow>
@@ -307,6 +704,39 @@ const AdminDashboard: React.FC = () => {
               onClick: () => setSelectedId(record.deviceId),
             })}
           />
+        </Card>
+        <Card title="History Query (Up to 30 Days)">
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Space wrap>
+              <Select
+                style={{ minWidth: 220 }}
+                placeholder="Select device"
+                value={historyDeviceId || undefined}
+                onChange={(value) => setHistoryDeviceId(value)}
+                options={devices.map((device) => ({
+                  value: device.deviceId,
+                  label: `${device.name} (${device.deviceId})`,
+                }))}
+              />
+              <InputNumber
+                min={1}
+                max={ADMIN_HISTORY_MAX_HOURS}
+                value={historyHours}
+                onChange={(value) => setHistoryHours(Number(value) || 1)}
+                addonAfter="hours"
+              />
+              <Button type="primary" onClick={handleQueryHistory} loading={historyLoading}>
+                Query History
+              </Button>
+            </Space>
+            <Table<ApiReading>
+              rowKey={(row) => `${row.device_id}-${row.id}-${row.created_at}`}
+              columns={historyColumns}
+              dataSource={historyRows}
+              loading={historyLoading}
+              pagination={{ pageSize: 10 }}
+            />
+          </Space>
         </Card>
       </Space>
     </PageContainer>
