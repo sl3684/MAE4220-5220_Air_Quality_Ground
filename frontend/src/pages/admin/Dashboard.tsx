@@ -7,6 +7,7 @@ import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildApiUrl } from '@/utils/apiBase';
+import { formatDateTimeInUserTimeZone, getUserTimeZone } from '@/utils/time';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -138,6 +139,7 @@ const toDeviceRows = (readings: ApiReading[]): DeviceRow[] => {
 };
 
 const AdminDashboard: React.FC = () => {
+  const userTimeZone = useMemo(() => getUserTimeZone(), []);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
@@ -256,6 +258,7 @@ const AdminDashboard: React.FC = () => {
         title: 'Last Updated',
         dataIndex: 'lastUpdated',
         key: 'lastUpdated',
+        render: (value: string) => formatDateTimeInUserTimeZone(value),
       },
       {
         title: 'Action',
@@ -281,7 +284,12 @@ const AdminDashboard: React.FC = () => {
 
   const historyColumns: ColumnsType<ApiReading> = useMemo(
     () => [
-      { title: 'Time', dataIndex: 'created_at', key: 'created_at' },
+      {
+        title: 'Time',
+        dataIndex: 'created_at',
+        key: 'created_at',
+        render: (value: string) => formatDateTimeInUserTimeZone(value),
+      },
       { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
       { title: 'H2S (ppm)', dataIndex: 'h2s', key: 'h2s' },
       { title: 'VOC (ppb)', dataIndex: 'voc', key: 'voc' },
@@ -425,8 +433,8 @@ const AdminDashboard: React.FC = () => {
       min,
       mid,
       max,
-      startTime,
-      endTime,
+      startTime: formatDateTimeInUserTimeZone(startTime),
+      endTime: formatDateTimeInUserTimeZone(endTime),
     };
   }, [trendSeries]);
 
@@ -444,6 +452,7 @@ const AdminDashboard: React.FC = () => {
             <Tag color={streamConnected ? 'success' : 'warning'}>
               {streamConnected ? 'Live Stream Connected' : 'Stream Reconnecting'}
             </Tag>
+            <Tag>{userTimeZone}</Tag>
             {fetchError ? <Tag color="error">{fetchError}</Tag> : null}
           </Space>
         </Card>
@@ -506,7 +515,7 @@ const AdminDashboard: React.FC = () => {
                       <Space size="small" wrap>
                         <Tag {...statusTagProps(focusedDevice.status)} />
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          Last updated: {focusedDevice.lastUpdated}
+                          Last updated: {formatDateTimeInUserTimeZone(focusedDevice.lastUpdated)}
                         </Typography.Text>
                       </Space>
                     </div>
@@ -668,7 +677,7 @@ const AdminDashboard: React.FC = () => {
                             />
                             {trendPoints.circles.map((p, idx) => (
                               <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
-                                <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                                <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
                               </circle>
                             ))}
                           </svg>

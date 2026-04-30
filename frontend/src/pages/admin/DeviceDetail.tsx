@@ -3,6 +3,7 @@ import { Button, Card, Descriptions, Input, Select, Space, Tag, Typography, mess
 import { history, useParams } from '@umijs/max';
 import React, { useEffect, useMemo, useState } from 'react';
 import { buildApiUrl } from '@/utils/apiBase';
+import { formatDateTimeInUserTimeZone, getUserTimeZone } from '@/utils/time';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -46,6 +47,7 @@ const statusColorMap: Record<SensorStatus, string> = {
 };
 
 const DeviceDetail: React.FC = () => {
+  const userTimeZone = useMemo(() => getUserTimeZone(), []);
   const { deviceId = '' } = useParams<{ deviceId: string }>();
   const [readings, setReadings] = useState<ApiReading[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -179,8 +181,8 @@ const DeviceDetail: React.FC = () => {
       min,
       mid,
       max,
-      startTime,
-      endTime,
+      startTime: formatDateTimeInUserTimeZone(startTime),
+      endTime: formatDateTimeInUserTimeZone(endTime),
     };
   }, [trendSeries]);
 
@@ -232,6 +234,7 @@ const DeviceDetail: React.FC = () => {
             <Typography.Title level={3} style={{ margin: 0 }}>
               Device Review: {deviceId}
             </Typography.Title>
+            <Tag>{userTimeZone}</Tag>
             <Button onClick={() => history.push('/admin')}>Back to Dashboard</Button>
           </Space>
         </Card>
@@ -256,7 +259,9 @@ const DeviceDetail: React.FC = () => {
                   {(latest.status ?? 'offline').toUpperCase()}
                 </Tag>
               </Descriptions.Item>
-              <Descriptions.Item label="Updated At">{latest.created_at}</Descriptions.Item>
+              <Descriptions.Item label="Updated At">
+                {formatDateTimeInUserTimeZone(latest.created_at)}
+              </Descriptions.Item>
               <Descriptions.Item label="CH4 (ppm)">{latest.methane ?? 0}</Descriptions.Item>
               <Descriptions.Item label="H2S (ppm)">{latest.h2s ?? 0}</Descriptions.Item>
               <Descriptions.Item label="VOC (ppb)">{latest.voc ?? 0}</Descriptions.Item>
@@ -350,7 +355,7 @@ const DeviceDetail: React.FC = () => {
                   />
                   {trendPoints.circles.map((p, idx) => (
                     <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
-                      <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                      <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
                     </circle>
                   ))}
                 </svg>

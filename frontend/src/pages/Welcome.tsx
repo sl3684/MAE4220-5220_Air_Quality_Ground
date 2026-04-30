@@ -20,6 +20,7 @@ import 'leaflet/dist/leaflet.css';
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from 'react-leaflet';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildApiUrl } from '@/utils/apiBase';
+import { formatDateTimeInUserTimeZone, getUserTimeZone } from '@/utils/time';
 
 type SensorStatus = 'normal' | 'warning' | 'alert' | 'offline';
 
@@ -118,6 +119,7 @@ function statusTagProps(status: SensorStatus): { color: string; children: string
 }
 
 const Welcome: React.FC = () => {
+  const userTimeZone = useMemo(() => getUserTimeZone(), []);
   const [sensors, setSensors] = useState<Sensor[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -254,7 +256,12 @@ const Welcome: React.FC = () => {
       },
       { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
       { title: 'Temp (C)', dataIndex: 'temperature', key: 'temperature' },
-      { title: 'Last Updated', dataIndex: 'lastUpdated', key: 'lastUpdated' },
+      {
+        title: 'Last Updated',
+        dataIndex: 'lastUpdated',
+        key: 'lastUpdated',
+        render: (value: string) => formatDateTimeInUserTimeZone(value),
+      },
       {
         title: 'Map',
         key: 'map',
@@ -270,7 +277,12 @@ const Welcome: React.FC = () => {
 
   const historyColumns: ColumnsType<ApiReading> = useMemo(
     () => [
-      { title: 'Time', dataIndex: 'created_at', key: 'created_at' },
+      {
+        title: 'Time',
+        dataIndex: 'created_at',
+        key: 'created_at',
+        render: (value: string) => formatDateTimeInUserTimeZone(value),
+      },
       { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
       { title: 'H2S (ppm)', dataIndex: 'h2s', key: 'h2s' },
       { title: 'VOC (ppb)', dataIndex: 'voc', key: 'voc' },
@@ -412,8 +424,8 @@ const Welcome: React.FC = () => {
       min,
       mid,
       max,
-      startTime,
-      endTime,
+      startTime: formatDateTimeInUserTimeZone(startTime),
+      endTime: formatDateTimeInUserTimeZone(endTime),
     };
   }, [trendSeries]);
 
@@ -447,8 +459,9 @@ const Welcome: React.FC = () => {
                 Admin Login
               </Tag>
               <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-                Last updated: {sensors[0]?.lastUpdated ?? 'N/A'}
+                Last updated: {formatDateTimeInUserTimeZone(sensors[0]?.lastUpdated)}
               </Typography.Text>
+              <Tag>{userTimeZone}</Tag>
               <Tag color="processing">Online</Tag>
               <Tag color={fetchError ? 'error' : streamConnected ? 'success' : 'warning'}>
                 {fetchError ? 'Fetch Error' : streamConnected ? 'Live' : 'Reconnecting'}
@@ -525,7 +538,7 @@ const Welcome: React.FC = () => {
                       <Space size="small" wrap>
                         <Tag {...statusTagProps(selected.status)} />
                         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          Last updated: {selected.lastUpdated}
+                          Last updated: {formatDateTimeInUserTimeZone(selected.lastUpdated)}
                         </Typography.Text>
                       </Space>
                     </div>
@@ -707,7 +720,7 @@ const Welcome: React.FC = () => {
                             />
                             {trendPoints.circles.map((p, idx) => (
                               <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
-                                <title>{`${p.time}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                                <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
                               </circle>
                             ))}
                           </svg>
