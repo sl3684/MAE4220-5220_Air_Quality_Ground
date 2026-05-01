@@ -1,5 +1,5 @@
 import { PageContainer } from '@ant-design/pro-components';
-import { Button, Card, Col, InputNumber, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
+import { Button, Card, Col, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { history } from '@umijs/max';
 import type { LatLngExpression } from 'leaflet';
@@ -33,6 +33,13 @@ type ApiResponse = {
 };
 const ADMIN_HISTORY_MAX_HOURS = 24 * 30;
 const ADMIN_TREND_WINDOW_HOURS = 24;
+const ADMIN_HISTORY_OPTIONS = [
+  { value: 24, label: 'Last 24 Hours' },
+  { value: 72, label: 'Last 3 Days' },
+  { value: 168, label: 'Last 7 Days' },
+  { value: 360, label: 'Last 15 Days' },
+  { value: 720, label: 'Last 30 Days' },
+];
 type TrendMetric = 'methane' | 'h2s' | 'voc' | 'nox' | 'temperature' | 'humidity';
 
 type DeviceRow = {
@@ -338,6 +345,67 @@ const AdminDashboard: React.FC = () => {
       setHistoryLoading(false);
     }
   }, [historyDeviceId, historyHours]);
+
+  const escapeCsvValue = useCallback((value: string | number | null | undefined) => {
+    if (value === null || value === undefined) return '';
+    const text = String(value);
+    if (text.includes('"') || text.includes(',') || text.includes('\n')) {
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+    return text;
+  }, []);
+
+  const handleExportHistory = useCallback(() => {
+    if (!historyDeviceId || historyRows.length === 0) {
+      message.warning('No data to export');
+      return;
+    }
+
+    const headers = [
+      'utc_time',
+      'local_time',
+      'device_id',
+      'methane',
+      'h2s',
+      'voc',
+      'nox',
+      'temperature',
+      'humidity',
+      'lat',
+      'lng',
+    ];
+
+    const lines = historyRows.map((row) => {
+      const parsed = row.created_at ? new Date(row.created_at) : null;
+      const utcTime = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : '';
+      const localTime = formatDateTimeInUserTimeZone(row.created_at);
+      return [
+        escapeCsvValue(utcTime),
+        escapeCsvValue(localTime),
+        escapeCsvValue(row.device_id),
+        escapeCsvValue(row.methane),
+        escapeCsvValue(row.h2s),
+        escapeCsvValue(row.voc),
+        escapeCsvValue(row.nox),
+        escapeCsvValue(row.temperature),
+        escapeCsvValue(row.humidity),
+        escapeCsvValue(row.lat),
+        escapeCsvValue(row.lng),
+      ].join(',');
+    });
+
+    const csvContent = [headers.join(','), ...lines].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const fileTime = new Date().toISOString().replace(/[:.]/g, '-');
+    const fileName = `${historyDeviceId}_admin_${historyHours}h_${fileTime}.csv`;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    message.success('History data exported');
+  }, [escapeCsvValue, historyDeviceId, historyHours, historyRows]);
 
   const focusedDevice = selectedId ? devices.find((d) => d.deviceId === selectedId) ?? null : null;
 
@@ -746,15 +814,17 @@ const AdminDashboard: React.FC = () => {
                   label: `${device.name} (${device.deviceId})`,
                 }))}
               />
-              <InputNumber
-                min={1}
-                max={ADMIN_HISTORY_MAX_HOURS}
+              <Select<number>
+                style={{ minWidth: 180 }}
                 value={historyHours}
-                onChange={(value) => setHistoryHours(Number(value) || 1)}
-                addonAfter="hours"
+                onChange={(value) => setHistoryHours(value)}
+                options={ADMIN_HISTORY_OPTIONS}
               />
               <Button type="primary" onClick={handleQueryHistory} loading={historyLoading}>
                 Query History
+              </Button>
+              <Button onClick={handleExportHistory} disabled={historyRows.length === 0}>
+                Export CSV
               </Button>
             </Space>
             <Table<ApiReading>
