@@ -1,5 +1,13 @@
 const pool = require('../config/db');
 
+const statusWithStalenessSql = `
+  CASE
+    WHEN created_at <= (NOW() AT TIME ZONE 'UTC') - INTERVAL '3 hours' THEN 'offline'
+    WHEN created_at <= (NOW() AT TIME ZONE 'UTC') - INTERVAL '1 hour' THEN 'warning'
+    ELSE COALESCE(status, 'normal')
+  END
+`;
+
 const ensureSensorReadingsSchema = async () => {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS sensor_readings (
@@ -107,7 +115,7 @@ exports.insertReading = async ({
 exports.getReadings = async () => {
   await ensureSensorReadingsSchema();
   const result = await pool.query(`
-    SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
+    SELECT id, device_id, name, ${statusWithStalenessSql} AS status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
     FROM sensor_readings
     ORDER BY created_at DESC
     LIMIT 20;
@@ -120,7 +128,7 @@ exports.getFilteredReadings = async ({ id, hours, device_id }) => {
   await ensureSensorReadingsSchema();
 
   let query = `
-    SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
+    SELECT id, device_id, name, ${statusWithStalenessSql} AS status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
     FROM sensor_readings
     WHERE 1=1
   `;
@@ -155,7 +163,7 @@ exports.getLatestReadingByDeviceId = async (device_id) => {
   await ensureSensorReadingsSchema();
   const result = await pool.query(
     `
-      SELECT id, device_id, name, status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
+      SELECT id, device_id, name, ${statusWithStalenessSql} AS status, methane, h2s, voc, nox, temperature, humidity, lat, lng, created_at
       FROM sensor_readings
       WHERE device_id = $1
       ORDER BY created_at DESC

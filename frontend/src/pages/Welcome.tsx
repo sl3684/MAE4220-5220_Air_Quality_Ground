@@ -75,7 +75,11 @@ const GENEVA_CENTER: LatLngExpression = [42.8689, -76.9850];
 const NON_ADMIN_HISTORY_MAX_HOURS = 24;
 const TREND_WINDOW_HOURS = 24;
 
-const MapFocusController: React.FC<{ lat: number; lng: number }> = ({ lat, lng }) => {
+const MapFocusController: React.FC<{ lat: number; lng: number; focusSeq: number }> = ({
+  lat,
+  lng,
+  focusSeq,
+}) => {
   const map = useMap();
 
   useEffect(() => {
@@ -83,7 +87,7 @@ const MapFocusController: React.FC<{ lat: number; lng: number }> = ({ lat, lng }
       animate: true,
       duration: 0.8,
     });
-  }, [lat, lng, map]);
+  }, [lat, lng, map, focusSeq]);
 
   return null;
 };
@@ -124,6 +128,7 @@ const Welcome: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [streamConnected, setStreamConnected] = useState(false);
+  const [focusSeq, setFocusSeq] = useState(0);
   const [historyRows, setHistoryRows] = useState<ApiReading[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyDeviceId, setHistoryDeviceId] = useState<string | null>(null);
@@ -131,6 +136,15 @@ const Welcome: React.FC = () => {
   const [trendMetric, setTrendMetric] = useState<TrendMetric>('methane');
   const [trendRows, setTrendRows] = useState<ApiReading[]>([]);
   const [trendLoading, setTrendLoading] = useState(false);
+
+  const escapeCsvValue = useCallback((value: string | number | null | undefined) => {
+    if (value === null || value === undefined) return '';
+    const text = String(value);
+    if (text.includes('"') || text.includes(',') || text.includes('\n')) {
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+    return text;
+  }, []);
 
   const loadReadings = useCallback(async () => {
     try {
@@ -245,6 +259,11 @@ const Welcome: React.FC = () => {
     [selectedId, sensors],
   );
 
+  const focusSensorOnMap = useCallback((sensorId: string) => {
+    setSelectedId(sensorId);
+    setFocusSeq((prev) => prev + 1);
+  }, []);
+
   const columns: ColumnsType<Sensor> = useMemo(
     () => [
       { title: 'Device ID', dataIndex: 'id', key: 'id' },
@@ -266,13 +285,13 @@ const Welcome: React.FC = () => {
         title: 'Map',
         key: 'map',
         render: (_, row) => (
-          <Button size="small" onClick={() => setSelectedId(row.id)}>
+          <Button size="small" onClick={() => focusSensorOnMap(row.id)}>
             Locate on Map
           </Button>
         ),
       },
     ],
-    [],
+    [focusSensorOnMap],
   );
 
   const historyColumns: ColumnsType<ApiReading> = useMemo(
@@ -323,6 +342,58 @@ const Welcome: React.FC = () => {
       setHistoryLoading(false);
     }
   }, [historyDeviceId, historyHours]);
+
+  const handleExportHistory = useCallback(() => {
+    if (!historyDeviceId || historyRows.length === 0) {
+      message.warning('No data to export');
+      return;
+    }
+
+    const headers = [
+      'utc_time',
+      'local_time',
+      'device_id',
+      'methane',
+      'h2s',
+      'voc',
+      'nox',
+      'temperature',
+      'humidity',
+      'lat',
+      'lng',
+    ];
+
+    const lines = historyRows.map((row) => {
+      const parsed = row.created_at ? new Date(row.created_at) : null;
+      const utcTime = parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : '';
+      const localTime = formatDateTimeInUserTimeZone(row.created_at);
+      return [
+        escapeCsvValue(utcTime),
+        escapeCsvValue(localTime),
+        escapeCsvValue(row.device_id),
+        escapeCsvValue(row.methane),
+        escapeCsvValue(row.h2s),
+        escapeCsvValue(row.voc),
+        escapeCsvValue(row.nox),
+        escapeCsvValue(row.temperature),
+        escapeCsvValue(row.humidity),
+        escapeCsvValue(row.lat),
+        escapeCsvValue(row.lng),
+      ].join(',');
+    });
+
+    const csvContent = [headers.join(','), ...lines].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const fileTime = new Date().toISOString().replace(/[:.]/g, '-');
+    const fileName = `${historyDeviceId}_last24h_${fileTime}.csv`;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    message.success('History data exported');
+  }, [escapeCsvValue, historyDeviceId, historyRows]);
 
   useEffect(() => {
     const loadTrend = async () => {
@@ -487,7 +558,9 @@ const Welcome: React.FC = () => {
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-                {selected ? <MapFocusController lat={selected.lat} lng={selected.lng} /> : null}
+                {selected ? (
+                  <MapFocusController lat={selected.lat} lng={selected.lng} focusSeq={focusSeq} />
+                ) : null}
                 {sensors.map((sensor) => {
                   const active = selectedId === sensor.id;
                   return (
@@ -783,6 +856,9 @@ const Welcome: React.FC = () => {
               />
               <Button type="primary" onClick={handleQueryHistory} loading={historyLoading}>
                 Query History
+              </Button>
+              <Button onClick={handleExportHistory} disabled={historyRows.length === 0}>
+                Export CSV
               </Button>
             </Space>
             <Table<ApiReading>

@@ -96,7 +96,8 @@ const statusTagProps = (status: SensorStatus): { color: string; children: string
 const MapFocusController: React.FC<{
   lat: number;
   lng: number;
-}> = ({ lat, lng }) => {
+  focusSeq: number;
+}> = ({ lat, lng, focusSeq }) => {
   const map = useMap();
 
   useEffect(() => {
@@ -104,7 +105,7 @@ const MapFocusController: React.FC<{
       animate: true,
       duration: 0.8,
     });
-  }, [lat, lng, map]);
+  }, [lat, lng, map, focusSeq]);
 
   return null;
 };
@@ -142,6 +143,7 @@ const AdminDashboard: React.FC = () => {
   const userTimeZone = useMemo(() => getUserTimeZone(), []);
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focusSeq, setFocusSeq] = useState(0);
   const [streamConnected, setStreamConnected] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [historyRows, setHistoryRows] = useState<ApiReading[]>([]);
@@ -273,7 +275,13 @@ const AdminDashboard: React.FC = () => {
         title: 'Map',
         key: 'map',
         render: (_, row) => (
-          <Button size="small" onClick={() => setSelectedId(row.deviceId)}>
+          <Button
+            size="small"
+            onClick={() => {
+              setSelectedId(row.deviceId);
+              setFocusSeq((prev) => prev + 1);
+            }}
+          >
             Locate on Map
           </Button>
         ),
@@ -470,7 +478,13 @@ const AdminDashboard: React.FC = () => {
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
-                {focusedDevice ? <MapFocusController lat={focusedDevice.lat} lng={focusedDevice.lng} /> : null}
+                {focusedDevice ? (
+                  <MapFocusController
+                    lat={focusedDevice.lat}
+                    lng={focusedDevice.lng}
+                    focusSeq={focusSeq}
+                  />
+                ) : null}
                 {devices.map((device) => {
                   const active = selectedId === device.deviceId;
                   return (
