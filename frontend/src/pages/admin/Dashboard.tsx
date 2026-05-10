@@ -307,7 +307,7 @@ const AdminDashboard: React.FC = () => {
       },
       { title: 'CH4 (ppm)', dataIndex: 'methane', key: 'methane' },
       { title: 'H2S (ppm)', dataIndex: 'h2s', key: 'h2s' },
-      { title: 'VOC (ppb)', dataIndex: 'voc', key: 'voc' },
+      { title: 'VOC', dataIndex: 'voc', key: 'voc' },
       { title: 'NOx (ppb)', dataIndex: 'nox', key: 'nox' },
       { title: 'Temp (C)', dataIndex: 'temperature', key: 'temperature' },
       { title: 'Humidity (%)', dataIndex: 'humidity', key: 'humidity' },
@@ -451,7 +451,7 @@ const AdminDashboard: React.FC = () => {
     const units: Record<TrendMetric, string> = {
       methane: 'ppm',
       h2s: 'ppm',
-      voc: 'ppb',
+      voc: '',
       nox: 'ppb',
       temperature: 'C',
       humidity: '%',
@@ -645,7 +645,7 @@ const AdminDashboard: React.FC = () => {
                               : undefined
                           }
                         >
-                          <Statistic title="VOC" value={focusedDevice.voc} suffix=" ppb" valueStyle={{ fontSize: 18 }} />
+                          <Statistic title="VOC" value={focusedDevice.voc} valueStyle={{ fontSize: 18 }} />
                         </Card>
                       </Col>
                       <Col span={12}>
@@ -706,7 +706,7 @@ const AdminDashboard: React.FC = () => {
                     </Row>
 
                     <Card
-                      title={`Trend (Last 24h) - ${trendConfig.label} (${trendConfig.unit})`}
+                      title={`Trend (Last 24h) - ${trendConfig.label}${trendConfig.unit ? ` (${trendConfig.unit})` : ''}`}
                       size="small"
                       styles={{ body: { padding: 12 } }}
                     >
@@ -759,7 +759,7 @@ const AdminDashboard: React.FC = () => {
                             />
                             {trendPoints.circles.map((p, idx) => (
                               <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
-                                <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                                <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value}${trendConfig.unit ? ` ${trendConfig.unit}` : ''}`}</title>
                               </circle>
                             ))}
                           </svg>

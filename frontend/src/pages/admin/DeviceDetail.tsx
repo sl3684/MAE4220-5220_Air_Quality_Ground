@@ -123,7 +123,7 @@ const DeviceDetail: React.FC = () => {
     const units: Record<TrendMetric, string> = {
       methane: 'ppm',
       h2s: 'ppm',
-      voc: 'ppb',
+      voc: '',
       nox: 'ppb',
       temperature: 'C',
       humidity: '%',
@@ -264,7 +264,7 @@ const DeviceDetail: React.FC = () => {
               </Descriptions.Item>
               <Descriptions.Item label="CH4 (ppm)">{latest.methane ?? 0}</Descriptions.Item>
               <Descriptions.Item label="H2S (ppm)">{latest.h2s ?? 0}</Descriptions.Item>
-              <Descriptions.Item label="VOC (ppb)">{latest.voc ?? 0}</Descriptions.Item>
+              <Descriptions.Item label="VOC">{latest.voc ?? 0}</Descriptions.Item>
               <Descriptions.Item label="NOx (ppb)">{latest.nox ?? 0}</Descriptions.Item>
               <Descriptions.Item label="Temperature (C)">{latest.temperature ?? 0}</Descriptions.Item>
               <Descriptions.Item label="Humidity (%)">{latest.humidity ?? 0}</Descriptions.Item>
@@ -278,7 +278,7 @@ const DeviceDetail: React.FC = () => {
           )}
         </Card>
 
-        <Card title={`Trend - ${trendConfig.label} (${trendConfig.unit})`}>
+        <Card title={`Trend - ${trendConfig.label}${trendConfig.unit ? ` (${trendConfig.unit})` : ''}`}>
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Space wrap>
               <Select<TrendMetric>
@@ -355,7 +355,7 @@ const DeviceDetail: React.FC = () => {
                   />
                   {trendPoints.circles.map((p, idx) => (
                     <circle key={idx} cx={p.x} cy={p.y} r="3" fill="#1677ff">
-                      <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value} ${trendConfig.unit}`}</title>
+                      <title>{`${formatDateTimeInUserTimeZone(p.time)}\n${trendConfig.label}: ${p.value}${trendConfig.unit ? ` ${trendConfig.unit}` : ''}`}</title>
                     </circle>
                   ))}
                 </svg>
