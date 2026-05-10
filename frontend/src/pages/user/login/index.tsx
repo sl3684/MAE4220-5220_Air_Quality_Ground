@@ -43,13 +43,48 @@ const useStyles = createStyles(({ token }) => {
       minHeight: '100vh',
       overflow: 'hidden',
       backgroundImage:
-        "url('https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/V-_oS6r-i7wAAAAAAAAAAAAAFl94AQBr')",
+        "linear-gradient(135deg, rgba(214, 234, 255, 0.7) 0%, rgba(186, 220, 255, 0.55) 45%, rgba(225, 240, 255, 0.45) 100%), url('https://mdn.alipayobjects.com/yuyan_qk0oxh/afts/img/V-_oS6r-i7wAAAAAAAAAAAAAFl94AQBr')",
       backgroundSize: '100% 100%',
       '& .ant-pro-form-login-divider': {
         display: 'none',
       },
       '& .ant-divider': {
         display: 'none',
+      },
+      /* 顶栏 logo 加高时避免被裁切，并与标题行垂直居中 */
+      '& .ant-pro-form-login-top': {
+        alignItems: 'center',
+      },
+      /*
+       * Pro LoginForm 默认把 .ant-pro-form-login-logo 锁成 44×44，且 header 高度 44px，
+       * 会盖掉我们在 img 上设的 height。此处覆盖父级与 img，才能真正放大。
+       */
+      '& .ant-pro-form-login-header': {
+        height: 'auto',
+        lineHeight: 1.25,
+        minHeight: 44,
+        gap: token.marginMD,
+        flexWrap: 'nowrap',
+        alignItems: 'center',
+        justifyContent: 'center',
+      },
+      '& .ant-pro-form-login-logo': {
+        width: 'auto !important',
+        height: 'auto !important',
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+      },
+      '& .ant-pro-form-login-logo img': {
+        width: 'auto !important',
+        height: 'clamp(5.5rem, 14vw, 8rem) !important',
+        maxWidth: 'min(96vw, 40rem)',
+        objectFit: 'contain',
+        objectPosition: 'left center',
+        display: 'block',
+      },
+      '& .ant-pro-form-login-main': {
+        overflow: 'visible',
       },
     },
   };
@@ -156,9 +191,8 @@ const Login: React.FC = () => {
             minWidth: 280,
             maxWidth: '75vw',
           }}
-          logo={<img alt="logo" src="/logo.svg" />}
+          logo={<img alt="Blueprint Geneva" src="/Geneva.png" />}
           title="Air Quality Admin"
-          subTitle="Administrator authentication"
         >
           <Tabs
             activeKey={mode}

@@ -1,0 +1,176 @@
+================================================================================
+  空气质量地面监测系统 — 技术发展介绍（Technological Development）
+  Air Quality Ground Monitoring System (MAE4220)
+================================================================================
+
+一、项目概述
+--------------------------------------------------------------------------------
+本系统面向日内瓦（Geneva）等区域空气质量演示与监测场景，提供公开大屏展示与
+管理员后台两类界面。核心能力包括：多传感器读数采集与持久化、地图可视化、
+近实时数据推送（Server-Sent Events）、历史数据查询与导出、设备档案与地理编码、
+以及可选的 The Things Network (TTN) MQTT 上行自动入库。
+
+整体采用前后端分离：前端为基于 Ant Design Pro 的单页应用；后端为 Node.js +
+Express REST API，数据持久化在 PostgreSQL；现场或网关数据可通过 HTTP 或
+MQTT（TTN）进入后端并写入数据库。
+
+
+二、前端（Frontend）架构与功能
+--------------------------------------------------------------------------------
+2.1 技术栈与工程形态
+  - 框架：React 19 + TypeScript
+  - 应用脚手架：Umi Max（@umijs/max 4.x），Ant Design Pro 6 模板
+  - UI：Ant Design 6、@ant-design/pro-components
+  - 地图：Leaflet + react-leaflet（OpenStreetMap 瓦片）
+  - 构建与开发：`max dev` / `max build`，Node 建议 >= 20
+  - API 基址：环境变量 UMI_APP_API_BASE_URL（默认 http://localhost:3000）
+
+2.2 路由与访问控制
+  - `/` — Welcome：公开「日内瓦空气质量监测大屏」，无需登录
+  - `/login` — 管理员登录（独立布局）
+  - `/admin` — 管理端 Dashboard，依赖 access `canAdmin`（浏览器 localStorage
+    中存在 admin_token 时放行）
+  - `/admin/device/:deviceId` — 单设备详情与趋势（无全局布局，便于专注审阅）
+  - 未匹配路径 — 404 页面
+
+2.3 主要页面功能
+  （1）Welcome（公开大屏）
+      - 监测地图：传感器点位 CircleMarker、选中高亮、Popup 简要信息
+      - 传感器详情侧栏：CH₄、H₂S、VOC、NOx、温度、湿度等统计卡片；离线状态展示
+      - 趋势图：按所选指标绘制近 24 小时折线（SVG），支持指标切换
+      - 与后端 SSE（/api/readings/stream）连接，接收 reading-created 事件以
+        近实时刷新列表/地图数据；展示连接状态 Tag
+      - 历史数据表格与按设备导出 CSV（utc_time、local_time、device_id 及各字段）
+      - 时区相关展示（用户时区格式化的本地时间）
+
+  （2）Admin Dashboard
+      - 与 Welcome 类似的地图 + 侧栏传感器详情 + 趋势 + SSE
+      - 额外：管理员身份展示、历史查询时间窗口可配置（小时数）、设备列表表格、
+        CSV 导出命名含 admin 与时间范围信息
+      - 可选中地图上的设备，查看该设备最新读数与趋势
+
+  （3）Device Detail（管理端设备页）
+      - 最新一条读数字段展示（Descriptions）
+      - 趋势图时间范围可选（如 24h / 3d / 7d / 30d）
+      - 设备展示名称、安装地址编辑；保存时调用后端档案接口（见后端地理编码）
+
+  （4）Login
+      - 调用后端 /api/admins/login，成功后写入 localStorage（如 admin_token），
+        用于访问 /admin 路由
+
+2.4 前端与后端协作要点
+  - 统一通过 buildApiUrl 拼接 REST 路径（如 /api/readings、/api/readings/stream）
+  - 实时更新依赖浏览器 EventSource 或等价方式消费 text/event-stream
+
+
+三、后端（Backend）架构与功能
+--------------------------------------------------------------------------------
+3.1 技术栈
+  - 运行时：Node.js（CommonJS）
+  - Web 框架：Express 4
+  - 中间件：cors、express.json()、dotenv
+  - 校验：express-validator（POST /api/readings 体字段）
+  - 数据库驱动：pg（连接池）
+  - 可选 IoT：mqtt 包（根目录或后端安装，由 TTN 客户端按需 require）
+
+3.2 服务入口与进程行为
+  - 入口：backend/src/app.js
+  - 监听 PORT（环境变量，默认 3000）
+  - 挂载路由：/api 下 sensorRoutes 与 adminRoutes
+  - 启动后调用 startTtnMqttClient()：若 TTN_MQTT_ENABLED=true 且凭证与主题
+    配置完整，则连接 TTN MQTT，解析上行 JSON 并写入数据库，同时向 SSE 客户端广播
+
+3.3 REST API 概要
+  传感器与读数（sensorRoutes，前缀 /api）：
+    POST   /readings          — 写入一条读数（设备仿真或网关转发）
+    GET    /readings          — 查询读数；支持 query：id、hours、device_id；
+                               无过滤时返回最近若干条（模型层限制条数）
+    GET    /readings/stream   — SSE：连接后推送 connected、周期性 ping、以及
+                               新读数事件 reading-created
+    GET    /devices/:device_id/profile  — 设备档案 + 该设备最新读数聚合
+    PUT    /devices/:device_id/profile  — 更新展示名、安装地址；地址经地理编码
+                               写入 profile_lat / profile_lng
+
+  管理员（adminRoutes，前缀 /api）：
+    POST   /admins/register   — 注册管理员（用户名唯一、密码长度校验）
+    POST   /admins/login     — 登录，返回简易 HMAC 签名 token（非 JWT 标准，
+                               由前端存 localStorage 使用）
+
+  健康检查：
+    GET    /                  — 服务存活 JSON
+    GET    /health            — status ok
+
+3.4 业务逻辑模块（目录结构）
+  - controller/sensorController.js   — 读数 CRUD、SSE 挂载、档案读写与地理编码编排
+  - controller/adminController.js    — 注册/登录、密码 scrypt 哈希、token 签发
+  - models/sensorModel.js             — SQL：读数插入/查询、设备档案、表结构 ensure
+  - models/adminModel.js              — admin_users 表 ensure 与用户查询/插入
+  - events/readingsStream.js          — SSE 客户端集合、广播 broadcastReadingCreated
+  - services/ttnMqttClient.js         — TTN 上行解析 mapTtnMessageToReading、入库与广播
+  - services/geocodingService.js      — 安装地址地理编码（如 OpenStreetMap Nominatim）
+  - config/db.js                      — pg Pool，DATABASE_URL，SSL rejectUnauthorized: false
+                                       （常见于云托管 PostgreSQL）
+
+3.5 读数与状态语义
+  - POST 体包含 device_id、name、status（normal/warning/alert/offline）、
+    气体与温湿度、经纬度等；可选 lastUpdated 映射到 created_at
+  - 查询结果中的 status 会经 SQL 表达式根据 created_at 与当前 UTC 时间做「陈旧度」
+    覆盖：超过一定时间未更新则视为 warning 或 offline（具体阈值在 sensorModel 中
+    以 INTERVAL 定义）
+
+
+四、数据库（Database）构造
+--------------------------------------------------------------------------------
+4.1 数据库产品
+  - PostgreSQL（通过 DATABASE_URL 连接）
+
+4.2 表结构（应用启动或首次访问相关模型时自动 CREATE TABLE IF NOT EXISTS /
+   ALTER TABLE ADD COLUMN IF NOT EXISTS，便于迭代部署）
+
+  （1）sensor_readings — 传感器时序读数
+      - id              SERIAL PRIMARY KEY
+      - device_id       TEXT NOT NULL
+      - name            TEXT
+      - status          TEXT
+      - methane, h2s, voc, nox   REAL
+      - temperature, humidity     REAL
+      - lat, lng        DOUBLE PRECISION
+      - created_at      TIMESTAMP（默认 CURRENT_TIMESTAMP；插入时可由客户端指定）
+
+  （2）device_profiles — 设备档案（与 device_id 一对一）
+      - device_id       TEXT PRIMARY KEY
+      - display_name    TEXT
+      - install_address TEXT
+      - profile_lat, profile_lng  DOUBLE PRECISION（由地址地理编码填充）
+      - updated_at      TIMESTAMP
+
+  （3）admin_users — 后台账号
+      - id              SERIAL PRIMARY KEY
+      - username        TEXT UNIQUE NOT NULL
+      - password_hash   TEXT NOT NULL（salt:hash 形式，由 scrypt 生成）
+      - created_at      TIMESTAMP
+
+4.3 数据流小结
+  - 写入路径：HTTP POST /api/readings 或 TTN MQTT 消息处理 → insertReading →
+    广播 SSE
+  - 读取路径：GET /api/readings（列表/过滤）→ 前端轮询补充或完全依赖 SSE 增量
+  - 档案路径：PUT profile → 地理编码 → upsert device_profiles
+
+
+五、部署与配置提示（非 exhaustive）
+--------------------------------------------------------------------------------
+  - 后端：配置 DATABASE_URL、PORT、ADMIN_TOKEN_SECRET（生产务必修改默认值）、
+    可选 TTN_MQTT_*、TTN_APP_ID 等
+  - 前端：构建时或运行时配置 UMI_APP_API_BASE_URL 指向实际 API  origin
+  - 安全说明：当前管理员 token 为自定义 HMAC 载荷；生产环境建议评估升级为
+    标准 JWT + HTTPS、HttpOnly Cookie 或短期令牌刷新机制
+
+
+六、文档版本说明
+--------------------------------------------------------------------------------
+  本文档依据仓库当前代码结构整理，用于项目汇报、技术交接或课程（如 MAE4220）
+  说明。若代码变更，请以实际源码与环境变量为准。
+
+================================================================================
+  文件生成位置：项目根目录 Technological_Development_Introduction.txt
+================================================================================
