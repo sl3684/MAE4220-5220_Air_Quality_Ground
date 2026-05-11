@@ -22,7 +22,7 @@ const mapTtnMessageToReading = (payload) => {
     lastUpdated: receivedAt,
     methane: toFiniteNumber(decoded.methane ?? decoded.ch4) ?? 0,
     h2s: toFiniteNumber(decoded.h2s) ?? 0,
-    voc: toFiniteNumber(decoded.voc ?? decoded.vocs) ?? 0,
+    voc: toFiniteNumber(decoded.voc ?? decoded.vocs ?? decoded.voc_load) ?? 0,
     nox: toFiniteNumber(decoded.nox) ?? 0,
     temperature: toFiniteNumber(decoded.temperature ?? decoded.temp) ?? 0,
     humidity: toFiniteNumber(decoded.humidity) ?? 0,
